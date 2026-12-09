@@ -37,7 +37,6 @@ import com.zhixing.smartlearning.ui.components.ZhxOutlinedTextField
 import com.zhixing.smartlearning.ui.components.ZhxPasswordField
 import com.zhixing.smartlearning.ui.components.ZhxPrimaryButton
 import com.zhixing.smartlearning.ui.components.ZhxRoleSwitchHint
-import com.zhixing.smartlearning.ui.components.ZhxSecondaryButton
 
 /**
  * 登录页：白色底 + 浅蓝装饰，整体垂直居中。
@@ -48,7 +47,6 @@ fun LoginScreen(
     onLoginClick: () -> Unit,
     onForgotPasswordClick: () -> Unit,
     onRegisterClick: () -> Unit,
-    onTeacherContinueClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // 表单状态；rememberSaveable 保证旋转屏幕后输入不丢失
@@ -142,14 +140,6 @@ fun LoginScreen(
                 prefix = stringResource(R.string.login_no_account_prefix),
                 actionText = stringResource(R.string.link_go_register),
                 onClick = onRegisterClick
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 次要操作：以教师身份继续
-            ZhxSecondaryButton(
-                text = stringResource(R.string.action_continue_teacher),
-                onClick = onTeacherContinueClick
             )
         }
     }

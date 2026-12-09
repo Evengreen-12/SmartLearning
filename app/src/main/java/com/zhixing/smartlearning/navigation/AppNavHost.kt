@@ -50,11 +50,6 @@ fun AppNavHost(
                     navController.navigate(AuthDestination.IdentitySelect.route) {
                         launchSingleTop = true
                     }
-                },
-                onTeacherContinueClick = {
-                    navController.navigate(AuthDestination.TeacherRegister.route) {
-                        launchSingleTop = true
-                    }
                 }
             )
         }

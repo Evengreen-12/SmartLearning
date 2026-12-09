@@ -16,7 +16,6 @@
     <string name="login_forgot_password">忘记密码？</string>
     <string name="login_no_account_prefix">还没有账号？</string>
     <string name="link_go_register">去注册</string>
-    <string name="action_continue_teacher">以教师身份继续</string>
 
     <!-- 页面 1：身份选择 -->
     <string name="identity_title">请选择你的身份</string>
