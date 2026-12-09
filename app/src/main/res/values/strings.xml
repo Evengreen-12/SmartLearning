@@ -2,6 +2,22 @@
 <resources>
     <string name="app_name">知行课堂</string>
 
+    <!-- 启动页 -->
+    <string name="brand_logo_desc">知行课堂标识</string>
+    <string name="splash_tagline">带着目标学习</string>
+    <string name="splash_journey">开启你的探索之旅</string>
+    <string name="action_start">开始使用</string>
+
+    <!-- 登录页 -->
+    <string name="login_title">欢迎回来</string>
+    <string name="login_subtitle">登录访问你的账户</string>
+    <string name="label_login_username">用户名</string>
+    <string name="action_login">登录</string>
+    <string name="login_forgot_password">忘记密码？</string>
+    <string name="login_no_account_prefix">还没有账号？</string>
+    <string name="link_go_register">去注册</string>
+    <string name="action_continue_teacher">以教师身份继续</string>
+
     <!-- 页面 1：身份选择 -->
     <string name="identity_title">请选择你的身份</string>
     <string name="identity_subtitle">选择身份后开始注册</string>

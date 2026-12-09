@@ -10,6 +10,10 @@ val BluePrimaryDark = Color(0xFF1B4B8F)
 val BlueContainer = Color(0xFFDCEBFF)
 val BlueBlob = Color(0xFFCFE4FB)
 
+// 启动页浅蓝渐变背景（自上而下由浅到深）
+val SplashGradientTop = Color(0xFFF3F8FF)
+val SplashGradientBottom = Color(0xFFD8E9FF)
+
 // 文本颜色
 val TextPrimary = Color(0xFF1F2A37)
 val TextSecondary = Color(0xFF6B7280)

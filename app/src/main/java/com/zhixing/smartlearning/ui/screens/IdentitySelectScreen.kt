@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,11 +29,26 @@ import com.zhixing.smartlearning.ui.components.ZhxIdentityCard
  */
 @Composable
 fun IdentitySelectScreen(
+    onBackClick: () -> Unit,
     onStudentClick: () -> Unit,
     onTeacherClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     ZhxDecorativeBackground(modifier = modifier) {
+        // 左上角返回登录页
+        IconButton(
+            onClick = onBackClick,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = stringResource(R.string.action_back),
+                tint = MaterialTheme.colorScheme.onBackground
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
