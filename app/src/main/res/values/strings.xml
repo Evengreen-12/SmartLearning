@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">知行课堂</string>
+
+    <!-- 页面 1：身份选择 -->
+    <string name="identity_title">请选择你的身份</string>
+    <string name="identity_subtitle">选择身份后开始注册</string>
+    <string name="identity_student">学生</string>
+    <string name="identity_student_desc">我是学生，加入课堂</string>
+    <string name="identity_teacher">教师</string>
+    <string name="identity_teacher_desc">我是教师，开设课堂</string>
+
+    <!-- 页面 2：学生注册 -->
+    <string name="student_register_title">学生注册</string>
+    <string name="student_register_subtitle">创建你的学生账号</string>
+
+    <!-- 页面 3：教师注册 -->
+    <string name="teacher_register_title">教师注册</string>
+    <string name="teacher_register_subtitle">创建你的教师账号</string>
+
+    <!-- 表单与通用文案 -->
+    <string name="label_username">账号</string>
+    <string name="label_password">密码</string>
+    <string name="action_register">注册</string>
+    <string name="action_back">返回</string>
+    <string name="password_show">显示密码</string>
+    <string name="password_hide">隐藏密码</string>
+    <string name="avatar_desc">头像</string>
+    <string name="student_to_teacher_prefix">你是教师吗？</string>
+    <string name="teacher_to_student_prefix">你是学生吗？</string>
+    <string name="link_click_here">点击此处</string>
+</resources>
