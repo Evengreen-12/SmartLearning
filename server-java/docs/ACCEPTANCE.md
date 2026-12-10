@@ -124,57 +124,38 @@ SMTP 失败、404/405、中文、配置缺失 fail-fast、Python 历史密码哈
 
 ## 7. 构建与部署验证
 
-- `mvnw.cmd clean package` 成功，产物 `target/smartlearning.war`（14,869,464 字节）。
+- `mvnw.cmd clean package` 成功，产物 `target/smartlearning.war`（14,869,479 字节，2026-12-10 17:04）。
 - WAR 内含：`bcprov`、Jackson、jjwt、jakarta.mail、`mysql-connector-j`、`web.xml`；
   **不含**任何 `application.properties` 或 `.env`。
-- 已部署到项目专用 Tomcat（`tomcat-base/`，HTTP 8080、shutdown 8055，不修改全局 Tomcat）。
-- 实际启动日志（证明打包正确、配置缺失时明确失败，而不是带默认密钥启动）：
+- 已部署到项目专用 Tomcat（`tomcat-base/`，HTTP 8080、shutdown 8055，不修改全局 Tomcat），
+  部署文件与本地构建产物字节数一致。
+- 实际运行验证（集成分支 `integration/auth-ready`）：
 
 ```
-10-Dec-2026 15:29:10.554 信息 [main] HostConfig.deployWAR 正在部署web应用程序存档文件[ROOT.war]
-10-Dec-2026 15:29:10.942 严重 [main] AppBootstrap.contextInitialized
-  知行课堂 SmartLearning 后端启动失败：缺少必填配置项：JWT_SECRET_KEY
-10-Dec-2026 15:29:10.958 严重 [main] StandardContext.startInternal 由于之前的错误，Context[]启动失败
+GET /api/v1/health      → HTTP 200
+GET /api/v1/health/db   → HTTP 200  {"code":0,"message":"数据库连接正常","data":{"database":"ok"}}
+GET /                     → HTTP 200
 ```
 
-- 已执行 `shutdown.bat` 关闭，端口 8080 已释放。
+- 配置缺失时启动会明确失败（`AppBootstrap` fail-fast），不会带默认密钥启动。
 
 ---
 
-## 8. 阻塞项与人工补充步骤
+## 8. 当前状态与待人工验证项
 
-### 8.1 必填配置（阻塞业务接口运行）
+### 8.1 配置状态（已完成）
 
-`server-java/config/application.properties` 当前为模板，以下为空：
+本机 `server-java/config/application.properties` 已填写数据库密码、JWT/OTP 密钥等必填项，
+`run.ps1` 校验通过；该文件被 `.gitignore` 忽略，不会提交，报告与日志均未输出其值。
 
-```properties
-DB_PASSWORD=
-DB_MIGRATION_PASSWORD=
-JWT_SECRET_KEY=
-OTP_SECRET_KEY=
-SMTP_PASSWORD=
-SMTP_FROM_EMAIL=
-SMTP_USERNAME=
-```
-
-原因：项目安全要求禁止把真实数据库密码、SMTP 授权码、JWT/OTP 密钥写入代码或由工具代填；
-本次也未读取 `server/.env` 中的真实值。
-
-人工操作（约 2 分钟）：
-
-1. 编辑 `server-java/config/application.properties`；
-2. 如需保留原 FastAPI 签发的令牌/验证码，请把 `JWT_SECRET_KEY`、`OTP_SECRET_KEY`
-   填写为 `server/.env` 中的**同值**；若不是同值，历史令牌会立即失效（业务仍可用）；
-3. 依次执行：
+全新电脑请按根目录 `README.md` 第 5–7 节创建数据库账号并填写配置，然后：
 
 ```powershell
 cd server-java
-.\scripts\init-db.ps1   # 仅在需要演示账号/建表记录时执行（幂等）
-.\scripts\run.ps1       # 一键检查、构建、部署、启动并等待健康检查
-.\scripts\check.ps1     # 自检环境、数据库、部署与接口
+.\scripts\init-db.ps1   # 仅全新数据库需要（幂等，不删数据）
+.\scripts\run.ps1       # 一键检查、按需构建、部署、启动并等待健康检查
+.\scripts\check.ps1     # 再次自检环境、数据库、部署与接口
 ```
-
-4. `check.ps1` 应显示数据库、健康检查全部通过；随后用 Android App 注册/登录验证。
 
 ### 8.2 真实 MySQL 并发测试（可选，需管理员）
 
@@ -187,20 +168,24 @@ mysql -h 127.0.0.1 -P 3306 -u root -p < database/create_test_database.sql
 然后在 `smartlearning_test` 中执行并发刷新、并发消费验证码、并发注册等场景。
 在完成前，不应把「MySQL 并发测试」标记为通过。
 
-### 8.3 真实邮件发送
+### 8.3 真实邮件发送（待验证）
 
 需要 QQ 邮箱等 SMTP 授权码（非登录密码）。未填写时：
 发送验证码仍返回 200，但按防枚举策略不会真正发信；
 若 SMTP 配置了但连接失败，接口会返回 50201，不会伪造成功。
 
+本次集成验收**未实际发送真实邮件**（需要用户提供收件邮箱与验证码配合），
+因此「邮箱验证码注册 / 验证码登录 / 找回密码」仅依据 49 项自动化测试与接口实现判定，
+真实邮件链路标记为**待用户实测**。
+
 ### 8.4 Android 联调
 
-前端同学仅需把 Base URL 改为：
+Android 客户端已切换真实接口，Base URL 由 `app/build.gradle.kts` 统一配置：
 
-- 模拟器：`http://10.0.2.2:8080/`
-- 真机：`http://<电脑局域网 IP>:8080/`
+- 模拟器：`http://10.0.2.2:8080/`（默认）
+- 真机：`http://<电脑局域网 IP>:8080/`，构建时 `-PapiBaseUrl=...` 覆盖
 
-接口路径 `/api/v1/auth/...` 与字段均未变化。本次未修改 App 源码。
+接口路径 `/api/v1/auth/...` 与字段均未变化。
 
 ---
 
@@ -215,6 +200,9 @@ mysql -h 127.0.0.1 -P 3306 -u root -p < database/create_test_database.sql
 | 登录失败限流 | 原后端未实现，本次保持一致（防枚举由统一 40101 实现） |
 
 ## 10. 回退方案
+
+> 原 FastAPI 源码已从正式交付工程移除（安全备份在开发者本机仓库外，不含 `.env`），
+> 队友拿到的工程只包含 Java 后端；下面的回退仅适用于仍保留该备份的场景。
 
 1. `.\scripts\stop.ps1` 停止 Java 版；
 2. 启动原 FastAPI；
