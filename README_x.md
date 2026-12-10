@@ -1,5 +1,7 @@
 # 知行课堂（SmartLearning）
 
+> ⚠️ 本文档是**早期历史快照**，已过时。当前实现与后端地址配置请以根目录 `README.md` 为准。
+
 在线学习平台客户端。技术栈：Kotlin + Jetpack Compose（Android）+ FastAPI（服务端，成员 B 负责）。
 
 当前完成：**注册模块 UI**（身份选择 / 学生注册 / 教师注册），使用 NavHost 管理页面跳转。

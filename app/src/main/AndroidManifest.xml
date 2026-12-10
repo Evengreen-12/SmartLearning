@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 访问后端 REST API 所需 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
+        android:name=".SmartLearningApp"
         android:allowBackup="true"
         android:label="@string/app_name"
         android:supportsRtl="true"

@@ -40,15 +40,24 @@ fun ZhxOutlinedTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     singleLine: Boolean = true,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    supportingText: String? = null
 ) {
+    val supporting = supportingText
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         enabled = enabled,
         singleLine = singleLine,
+        isError = isError,
         label = { Text(text = label) },
+        supportingText = if (supporting == null) {
+            null
+        } else {
+            { Text(text = supporting) }
+        },
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         visualTransformation = visualTransformation,
@@ -57,11 +66,14 @@ fun ZhxOutlinedTextField(
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
             unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+            errorBorderColor = MaterialTheme.colorScheme.error,
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            errorContainerColor = MaterialTheme.colorScheme.surface,
             cursorColor = MaterialTheme.colorScheme.primary,
             focusedLabelColor = MaterialTheme.colorScheme.primary,
-            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            errorLabelColor = MaterialTheme.colorScheme.error
         )
     )
 }
@@ -75,7 +87,11 @@ fun ZhxPasswordField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    label: String = stringResource(R.string.label_password)
+    label: String = stringResource(R.string.label_password),
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    supportingText: String? = null,
+    imeAction: ImeAction = ImeAction.Done
 ) {
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
 
@@ -84,6 +100,9 @@ fun ZhxPasswordField(
         onValueChange = onValueChange,
         label = label,
         modifier = modifier,
+        enabled = enabled,
+        isError = isError,
+        supportingText = supportingText,
         leadingIcon = {
             Icon(
                 imageVector = Icons.Outlined.Lock,
@@ -113,7 +132,7 @@ fun ZhxPasswordField(
         },
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Password,
-            imeAction = ImeAction.Done
+            imeAction = imeAction
         )
     )
 }

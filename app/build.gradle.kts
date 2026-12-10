@@ -16,6 +16,16 @@ android {
         targetSdk = 30
         versionCode = 1
         versionName = "1.0"
+
+        // 后端 Base URL 唯一配置点（勿在其他文件重复硬编码）。
+        // 默认：模拟器访问宿主机 Tomcat（10.0.2.2:8080）。
+        // 切换共享联调模式（真机连同一后端）无需改业务代码，构建时覆盖即可：
+        //   ./gradlew assembleDebug -PapiBaseUrl=http://192.168.1.100:8080/
+        // 或在 gradle.properties 中设置 apiBaseUrl=...
+        val apiBaseUrl = (project.findProperty("apiBaseUrl") as? String)
+            ?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "http://10.0.2.2:8080/"
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 
     buildTypes {
@@ -38,6 +48,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -60,6 +71,18 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+
+    // 网络请求：Retrofit + OkHttp + Gson
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.gson)
+    implementation(libs.gson)
+    implementation(libs.okhttp)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.kotlinx.coroutines.test)
 
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)

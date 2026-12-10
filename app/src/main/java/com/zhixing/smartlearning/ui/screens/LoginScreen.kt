@@ -1,5 +1,6 @@
 package com.zhixing.smartlearning.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,23 +17,35 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zhixing.smartlearning.R
+import com.zhixing.smartlearning.data.model.UserRole
+import com.zhixing.smartlearning.ui.auth.EmailCodeSendState
+import com.zhixing.smartlearning.ui.auth.LoginMode
+import com.zhixing.smartlearning.ui.auth.LoginPrefill
+import com.zhixing.smartlearning.ui.auth.LoginUiState
+import com.zhixing.smartlearning.ui.auth.LoginViewModel
+import com.zhixing.smartlearning.ui.components.ZhxCodeHelp
 import com.zhixing.smartlearning.ui.components.ZhxDecorativeBackground
+import com.zhixing.smartlearning.ui.components.ZhxEmailCodeField
+import com.zhixing.smartlearning.ui.components.ZhxErrorBanner
+import com.zhixing.smartlearning.ui.components.ZhxInfoBanner
 import com.zhixing.smartlearning.ui.components.ZhxOutlinedTextField
 import com.zhixing.smartlearning.ui.components.ZhxPasswordField
 import com.zhixing.smartlearning.ui.components.ZhxPrimaryButton
@@ -40,18 +53,26 @@ import com.zhixing.smartlearning.ui.components.ZhxRoleSwitchHint
 
 /**
  * 登录页：白色底 + 浅蓝装饰，整体垂直居中。
- * 仅包含 UI 与页面跳转，不做账号密码校验，也不发起网络请求。
+ * 支持「账号密码登录」与「邮箱验证码登录」两种方式，状态由 [LoginViewModel] 管理。
  */
 @Composable
 fun LoginScreen(
-    onLoginClick: () -> Unit,
     onForgotPasswordClick: () -> Unit,
     onRegisterClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onLoginSuccess: (UserRole) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: LoginViewModel = viewModel { LoginViewModel() }
 ) {
-    // 表单状态；rememberSaveable 保证旋转屏幕后输入不丢失
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+    val state by viewModel.uiState.collectAsState()
+
+    LaunchedEffect(state.loginRole) {
+        state.loginRole?.let(onLoginSuccess)
+    }
+
+    // 注册成功返回登录页时，预填刚注册的账号（一次性）
+    LaunchedEffect(Unit) {
+        LoginPrefill.consume()?.let(viewModel::onAccountChange)
+    }
 
     ZhxDecorativeBackground(modifier = modifier) {
         Column(
@@ -82,34 +103,33 @@ fun LoginScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // 用户名
-            ZhxOutlinedTextField(
-                value = username,
-                onValueChange = { username = it },
-                label = stringResource(R.string.label_login_username),
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+            LoginModeTabs(
+                selected = state.mode,
+                onSelect = viewModel::onModeChange
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // 密码（内置显示 / 隐藏切换）
-            ZhxPasswordField(
-                value = password,
-                onValueChange = { password = it }
-            )
+            when (state.mode) {
+                LoginMode.PASSWORD -> PasswordLoginForm(
+                    state = state,
+                    onAccountChange = viewModel::onAccountChange,
+                    onPasswordChange = viewModel::onPasswordChange
+                )
 
-            Spacer(modifier = Modifier.height(8.dp))
+                LoginMode.EMAIL_CODE -> EmailCodeLoginForm(
+                    state = state,
+                    onEmailChange = viewModel::onEmailChange,
+                    onEmailCodeChange = viewModel::onEmailCodeChange,
+                    onSendEmailCode = viewModel::onSendEmailCode
+                )
+            }
 
-            // 忘记密码
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 忘记密码入口（两种方式下都保留）
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
@@ -125,13 +145,18 @@ fun LoginScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // TODO: 登录逻辑（校验 + 接口）尚未接入
             ZhxPrimaryButton(
                 text = stringResource(R.string.action_login),
-                onClick = onLoginClick
+                onClick = viewModel::onLoginClick,
+                loading = state.isSubmitting
             )
+
+            if (state.errorMessage != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                ZhxErrorBanner(message = state.errorMessage)
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -143,4 +168,144 @@ fun LoginScreen(
             )
         }
     }
+}
+
+@Composable
+private fun LoginModeTabs(
+    selected: LoginMode,
+    onSelect: (LoginMode) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        LoginMode.entries.forEach { mode ->
+            val selectedTab = mode == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(
+                        if (selectedTab) MaterialTheme.colorScheme.primary else Color.Transparent
+                    )
+                    .clickable { onSelect(mode) }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(
+                        if (mode == LoginMode.PASSWORD) {
+                            R.string.login_tab_password
+                        } else {
+                            R.string.login_tab_email_code
+                        }
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (selectedTab) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PasswordLoginForm(
+    state: LoginUiState,
+    onAccountChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit
+) {
+    ZhxOutlinedTextField(
+        value = state.account,
+        onValueChange = onAccountChange,
+        label = stringResource(R.string.label_login_account),
+        enabled = !state.isSubmitting,
+        isError = state.accountError != null,
+        supportingText = state.accountError,
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Outlined.Person,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+    )
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    ZhxPasswordField(
+        value = state.password,
+        onValueChange = onPasswordChange,
+        enabled = !state.isSubmitting,
+        isError = state.passwordError != null,
+        supportingText = state.passwordError
+    )
+}
+
+@Composable
+private fun EmailCodeLoginForm(
+    state: LoginUiState,
+    onEmailChange: (String) -> Unit,
+    onEmailCodeChange: (String) -> Unit,
+    onSendEmailCode: () -> Unit
+) {
+    ZhxOutlinedTextField(
+        value = state.email,
+        onValueChange = onEmailChange,
+        label = stringResource(R.string.label_email),
+        enabled = !state.isSubmitting,
+        isError = state.emailError != null,
+        supportingText = state.emailError,
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Outlined.Email,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+    )
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    val codeState = state.emailCodeState
+    ZhxEmailCodeField(
+        value = state.emailCode,
+        onValueChange = onEmailCodeChange,
+        onSendClick = onSendEmailCode,
+        enabled = !state.isSubmitting,
+        isError = state.emailCodeError != null,
+        supportingText = state.emailCodeError,
+        sending = codeState is EmailCodeSendState.Sending,
+        countdownSeconds = (codeState as? EmailCodeSendState.Countdown)?.secondsLeft
+    )
+
+    val sendErrorMessage = (codeState as? EmailCodeSendState.Failed)?.message
+    if (sendErrorMessage != null) {
+        Spacer(modifier = Modifier.height(8.dp))
+        ZhxErrorBanner(message = sendErrorMessage)
+    }
+
+    if (state.codeNotice) {
+        Spacer(modifier = Modifier.height(8.dp))
+        ZhxInfoBanner(message = stringResource(R.string.send_code_login_info))
+    }
+
+    Spacer(modifier = Modifier.height(4.dp))
+    ZhxCodeHelp(
+        helpLines = listOf(
+            stringResource(R.string.code_help_check_email),
+            stringResource(R.string.code_help_check_spam),
+            stringResource(R.string.code_help_validity),
+            stringResource(R.string.code_help_login_tip)
+        )
+    )
 }
