@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">知行课堂</string>
+
+    <!-- 启动页 -->
+    <string name="brand_logo_desc">知行课堂标识</string>
+    <string name="splash_tagline">带着目标学习</string>
+    <string name="splash_journey">开启你的探索之旅</string>
+    <string name="action_start">开始使用</string>
+
+    <!-- 登录页 -->
+    <string name="login_title">欢迎回来</string>
+    <string name="login_subtitle">登录访问你的账户</string>
+    <string name="label_login_username">用户名 / 邮箱</string>
+    <string name="label_login_account">用户名 / 邮箱</string>
+    <string name="login_tab_password">账号密码</string>
+    <string name="login_tab_email_code">邮箱验证码</string>
+    <string name="action_login">登录</string>
+    <string name="login_forgot_password">忘记密码？</string>
+    <string name="login_no_account_prefix">还没有账号？</string>
+    <string name="link_go_register">去注册</string>
+
+    <!-- 表单与邮箱验证码 -->
+    <string name="label_email">邮箱</string>
+    <string name="label_email_code">邮箱验证码</string>
+    <string name="label_display_name">姓名</string>
+    <string name="label_confirm_password">确认密码</string>
+    <string name="label_new_password">新密码</string>
+    <string name="label_confirm_new_password">确认新密码</string>
+    <string name="action_send_code">获取验证码</string>
+    <string name="action_sending">发送中…</string>
+    <string name="action_resend_countdown">%1$d 秒后重发</string>
+
+    <!-- 忘记密码 -->
+    <string name="forgot_password_title">忘记密码</string>
+    <string name="forgot_password_subtitle">通过邮箱验证码重置密码</string>
+    <string name="action_reset_password">重置密码</string>
+    <string name="forgot_remembered_prefix">想起密码了？</string>
+    <string name="action_back_to_login">返回登录</string>
+
+    <!-- 页面 1：身份选择 -->
+    <string name="identity_title">请选择你的身份</string>
+    <string name="identity_subtitle">选择身份后开始注册</string>
+    <string name="identity_student">学生</string>
+    <string name="identity_student_desc">我是学生，加入课堂</string>
+    <string name="identity_teacher">教师</string>
+    <string name="identity_teacher_desc">我是教师，开设课堂</string>
+
+    <!-- 页面 2：学生注册 -->
+    <string name="student_register_title">学生注册</string>
+    <string name="student_register_subtitle">创建你的学生账号</string>
+
+    <!-- 页面 3：教师注册 -->
+    <string name="teacher_register_title">教师注册</string>
+    <string name="teacher_register_subtitle">创建你的教师账号</string>
+
+    <!-- 表单与通用文案 -->
+    <string name="label_username">用户名</string>
+    <string name="label_password">密码</string>
+    <string name="action_register">注册</string>
+    <string name="action_back">返回</string>
+    <string name="password_show">显示密码</string>
+    <string name="password_hide">隐藏密码</string>
+    <string name="avatar_desc">头像</string>
+    <string name="student_to_teacher_prefix">你是教师吗？</string>
+    <string name="teacher_to_student_prefix">你是学生吗？</string>
+    <string name="link_click_here">点击此处</string>
+
+    <!-- 登录成功过渡页（认证模块验收用） -->
+    <string name="home_student_title">学生端</string>
+    <string name="home_teacher_title">教师工作台</string>
+    <string name="home_welcome">登录成功</string>
+    <string name="home_display_name_label">姓名</string>
+    <string name="home_username_label">用户名</string>
+    <string name="home_email_label">邮箱</string>
+    <string name="home_role_label">当前身份</string>
+    <string name="action_logout">退出登录</string>
+
+    <!-- 验证码发送统一反馈（防账号枚举） -->
+    <string name="send_code_register_info">若该邮箱符合注册条件，验证码将发送至您的邮箱。若您已注册，请直接登录或找回密码。</string>
+    <string name="send_code_login_info">若该邮箱符合登录条件，请查收验证码邮件。尚未注册的用户请先注册。</string>
+    <string name="send_code_reset_info">若该邮箱已绑定有效账号，请查收密码重置验证码。</string>
+
+    <!-- 未收到验证码帮助 -->
+    <string name="code_help_toggle">未收到验证码？</string>
+    <string name="code_help_check_email">请确认邮箱地址填写正确。</string>
+    <string name="code_help_check_spam">请检查垃圾邮件文件夹。</string>
+    <string name="code_help_validity">验证码 5 分钟内有效，60 秒后可重新发送。</string>
+    <string name="code_help_register_tip">已注册用户请直接登录或找回密码。</string>
+    <string name="code_help_login_tip">尚未注册的用户请先注册。</string>
+    <string name="code_help_reset_tip">请确认你正在使用「忘记密码」功能。</string>
+
+    <!-- 成功反馈 -->
+    <string name="register_success">注册成功，请登录</string>
+    <string name="reset_success">密码重置成功，请使用新密码登录</string>
+</resources>
