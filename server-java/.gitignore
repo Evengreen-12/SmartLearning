@@ -1,0 +1,21 @@
+# Maven 构建产物
+target/
+*.war
+
+# 本地真实配置（含数据库密码、SMTP 授权码、JWT/OTP 密钥），禁止提交
+config/application.properties
+config/local.env
+
+# 项目专用 Tomcat 实例（CATALINA_BASE）与运行日志
+tomcat-base/
+logs/
+*.log
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# 系统文件
+Thumbs.db
+.DS_Store
