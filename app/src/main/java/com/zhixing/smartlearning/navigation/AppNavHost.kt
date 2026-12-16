@@ -2,6 +2,7 @@ package com.zhixing.smartlearning.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -10,12 +11,14 @@ import com.zhixing.smartlearning.data.auth.AuthServiceLocator
 import com.zhixing.smartlearning.data.model.UserRole
 import com.zhixing.smartlearning.data.session.SessionManager
 import com.zhixing.smartlearning.ui.screens.ForgotPasswordScreen
-import com.zhixing.smartlearning.ui.screens.HomeScreen
 import com.zhixing.smartlearning.ui.screens.IdentitySelectScreen
 import com.zhixing.smartlearning.ui.screens.LoginScreen
 import com.zhixing.smartlearning.ui.screens.SplashScreen
 import com.zhixing.smartlearning.ui.screens.StudentRegisterScreen
 import com.zhixing.smartlearning.ui.screens.TeacherRegisterScreen
+import com.zhixing.smartlearning.ui.student.StudentShell
+import com.zhixing.smartlearning.ui.teacher.TeacherShell
+import kotlinx.coroutines.launch
 
 /**
  * 应用导航图：由 MainActivity 承载。
@@ -41,6 +44,18 @@ fun AppNavHost(
         sessionManager.load()
         sessionManager.currentSession()?.user?.role?.let { role ->
             navigateToHome(navController, role)
+        }
+    }
+
+    val scope = rememberCoroutineScope()
+    val onLogout: () -> Unit = {
+        scope.launch {
+            // 无论远端是否撤销成功，本地会话都会被清除
+            AuthServiceLocator.authRepository.logout()
+            navController.navigate(AuthDestination.Login.route) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
         }
     }
 
@@ -140,26 +155,14 @@ fun AppNavHost(
             )
         }
 
+        // 学生端独立导航图（4 个底部 tab + 课程详情 / 视频学习 / 课程讨论 / 帖子详情）
         composable(AuthDestination.StudentHome.route) {
-            HomeScreen(
-                onLogout = {
-                    navController.navigate(AuthDestination.Login.route) {
-                        popUpTo(0) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                }
-            )
+            StudentShell(onLogout = onLogout)
         }
 
+        // 教师端独立导航图（4 个底部 tab）
         composable(AuthDestination.TeacherHome.route) {
-            HomeScreen(
-                onLogout = {
-                    navController.navigate(AuthDestination.Login.route) {
-                        popUpTo(0) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                }
-            )
+            TeacherShell(onLogout = onLogout)
         }
     }
 }
