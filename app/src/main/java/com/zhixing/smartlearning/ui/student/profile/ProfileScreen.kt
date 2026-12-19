@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,7 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockProfileRepository
+import com.zhixing.smartlearning.data.repository.ProfileRepository
 import com.zhixing.smartlearning.data.model.StudentProfile
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
@@ -61,17 +62,18 @@ fun ProfileScreen(
     onOpenAssets: (tabIndex: Int) -> Unit,
     onOpenAnalytics: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenOrders: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    val updatedProfile by MockProfileRepository.profileFlow.collectAsState()
+    val updatedProfile by ProfileRepository.profileFlow.collectAsState()
     var pageState by remember { mutableStateOf<PageState<StudentProfile>>(PageState.Loading) }
     var isRefreshing by remember { mutableStateOf(false) }
 
     suspend fun load(forceRefresh: Boolean = false) {
         if (!forceRefresh) pageState = PageState.Loading
         try {
-            pageState = PageState.Success(MockProfileRepository.loadProfile(forceRefresh))
+            pageState = PageState.Success(ProfileRepository.loadProfile(forceRefresh))
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
         }
@@ -117,7 +119,8 @@ fun ProfileScreen(
                         onOpenEdit = onOpenEdit,
                         onOpenAssets = onOpenAssets,
                         onOpenAnalytics = onOpenAnalytics,
-                        onOpenSettings = onOpenSettings
+                        onOpenSettings = onOpenSettings,
+                        onOpenOrders = onOpenOrders
                     )
                 }
             }
@@ -179,11 +182,13 @@ private fun ProfileMenuCard(
     onOpenEdit: () -> Unit,
     onOpenAssets: (Int) -> Unit,
     onOpenAnalytics: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenOrders: () -> Unit
 ) {
     val items = listOf(
         ProfileMenuItem(Icons.Outlined.Person, stringResource(R.string.profile_menu_edit), onOpenEdit),
         ProfileMenuItem(Icons.Outlined.StarBorder, stringResource(R.string.profile_menu_favorites), { onOpenAssets(0) }),
+        ProfileMenuItem(Icons.Outlined.ShoppingCart, stringResource(R.string.profile_menu_orders), onOpenOrders),
         ProfileMenuItem(Icons.Outlined.EditNote, stringResource(R.string.profile_menu_notes), { onOpenAssets(1) }),
         ProfileMenuItem(Icons.Outlined.Forum, stringResource(R.string.profile_menu_discussions), { onOpenAssets(2) }),
         ProfileMenuItem(Icons.Outlined.BarChart, stringResource(R.string.profile_menu_study), onOpenAnalytics),

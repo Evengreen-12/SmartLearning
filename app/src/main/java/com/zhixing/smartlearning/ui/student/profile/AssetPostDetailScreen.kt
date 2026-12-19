@@ -24,7 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockAssetsRepository
+import com.zhixing.smartlearning.data.repository.AssetsRepository
 import com.zhixing.smartlearning.data.model.PostItem
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
@@ -44,7 +44,7 @@ fun AssetPostDetailScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val post = MockAssetsRepository.findPost(postId)
+            val post = AssetsRepository.findPost(postId)
             pageState = if (post == null) PageState.Empty else PageState.Success(post)
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)

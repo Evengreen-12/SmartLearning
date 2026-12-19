@@ -61,7 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
 import com.zhixing.smartlearning.data.auth.AuthServiceLocator
-import com.zhixing.smartlearning.data.mock.MockHomeRepository
+import com.zhixing.smartlearning.data.repository.HomeRepository
 import com.zhixing.smartlearning.data.model.Announcement
 import com.zhixing.smartlearning.data.model.ContinueLearningItem
 import com.zhixing.smartlearning.data.model.Course
@@ -78,7 +78,7 @@ import java.util.Locale
 
 /**
  * 学生端首页：问候栏、学习统计、继续学习、学习待办、最新公告、猜你喜欢、悬浮 AI 助教。
- * 数据来自本地假数据 [MockHomeRepository]，后续替换为真实接口。
+ * 数据来自本地假数据 [HomeRepository]，后续替换为真实接口。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,7 +101,7 @@ fun StudentHomeScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            pageState = PageState.Success(MockHomeRepository.getHomeData())
+            pageState = PageState.Success(HomeRepository.getHomeData())
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
         }
@@ -114,7 +114,7 @@ fun StudentHomeScreen(
         scope.launch {
             isRefreshing = true
             try {
-                pageState = PageState.Success(MockHomeRepository.getHomeData())
+                pageState = PageState.Success(HomeRepository.getHomeData())
             } catch (e: Exception) {
                 pageState = PageState.Error(e.message)
             } finally {
@@ -126,7 +126,7 @@ fun StudentHomeScreen(
     val homeData = (pageState as? PageState.Success)?.data
     val aiCourseId = homeData?.continueLearning?.courseId
         ?: homeData?.recommendations?.firstOrNull()?.id
-        ?: "course-1001"
+        ?: ""
     val displayName = AuthServiceLocator.sessionManager.currentSession()
         ?.user?.displayName
         ?.takeIf { it.isNotBlank() }
@@ -783,7 +783,12 @@ private fun RecommendedCourseCover(course: Course) {
     val context = LocalContext.current
     val coverResId = remember(course.id) {
         val resName = course.id.lowercase().replace(Regex("[^a-z0-9_]"), "_")
-        context.resources.getIdentifier(resName, "drawable", context.packageName)
+        // 纯数字 ID 会被 getIdentifier 误当成资源 ID 解析，这里只查找旧式带字母的资源名
+        if (resName.any { it in 'a'..'z' }) {
+            context.resources.getIdentifier(resName, "drawable", context.packageName)
+        } else {
+            0
+        }
     }
     Box(
         modifier = Modifier

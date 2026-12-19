@@ -22,19 +22,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,18 +66,25 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.zhixing.smartlearning.R
 import com.zhixing.smartlearning.data.local.AppDatabase
 import com.zhixing.smartlearning.data.local.LessonProgressEntity
-import com.zhixing.smartlearning.data.mock.MockCourseContentRepository
-import com.zhixing.smartlearning.data.mock.MockLessonRepository
+import com.zhixing.smartlearning.data.repository.LessonRepository
+import com.zhixing.smartlearning.data.repository.AssetsRepository
+import com.zhixing.smartlearning.data.repository.AiRepository
+import com.zhixing.smartlearning.ui.student.community.NotePublishDraft
 import com.zhixing.smartlearning.data.model.LessonMaterial
+import com.zhixing.smartlearning.data.model.NoteItem
+import com.zhixing.smartlearning.data.model.WatchSegment
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
 import com.zhixing.smartlearning.util.AppScope
+import android.widget.Toast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -83,7 +96,11 @@ private data class VideoUiData(
     val materials: List<LessonMaterial>,
     val initialPositionSeconds: Long,
     val prevLessonId: String?,
-    val nextLessonId: String?
+    val nextLessonId: String?,
+    val videoId: String?,
+    val chapterId: String,
+    val courseId: String,
+    val courseTitle: String
 )
 
 private data class SpeedOption(val value: Float, val label: String)
@@ -103,9 +120,9 @@ private const val REPORT_INTERVAL_SECONDS = 5L
  * 学生端视频学习页：Media3 播放、倍速、拖动、全屏、断点续播与节流上报。
  *
  * 数据请求位置：
- * - GET /lesson（video_url、duration、materials）-> [MockLessonRepository.getLesson]
- * - GET /progress（服务端进度，最终标准）-> [MockLessonRepository.getProgress]
- * - POST /progress（节流上报）-> [MockLessonRepository.reportProgress]
+ * - GET /lesson（video_url、duration、materials）-> [LessonRepository.getLesson]
+ * - GET /progress（服务端进度，最终标准）-> [LessonRepository.getProgress]
+ * - POST /progress（节流上报）-> [LessonRepository.reportProgress]
  * 本地 Room 缓存用于快速展示 / 断点续播，服务端进度为准。
  */
 @Composable
@@ -115,26 +132,42 @@ fun VideoLessonScreen(
     onBack: () -> Unit,
     onOpenLesson: (courseId: String, lessonId: String) -> Unit,
     onOpenAiAssistant: (courseId: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenPublishNote: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val dao = remember { AppDatabase.get(context).lessonProgressDao() }
     val scope = rememberCoroutineScope()
+    // 记录真实播放区间：拖动产生的跳变不会计入观看时长
+    val tracker = remember { WatchSegmentTracker() }
 
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
 
     var pageState by remember { mutableStateOf<PageState<VideoUiData>>(PageState.Loading) }
 
-    suspend fun report(positionSeconds: Long, watchedSeconds: Long, completed: Boolean) {
-        // 节流后的上报：POST /progress
-        MockLessonRepository.reportProgress(lessonId, positionSeconds, watchedSeconds, completed)
-        // 同步写入本地 Room 缓存
+    // AI 知识点面板状态
+    var aiKnowledge by remember { mutableStateOf<String?>(null) }
+    var aiSummary by remember { mutableStateOf<String?>(null) }
+    var aiError by remember { mutableStateOf<String?>(null) }
+    var aiPanelExpanded by remember { mutableStateOf(false) }
+    var aiLoading by remember { mutableStateOf(false) }
+    var lastKnowledgeSegment by remember { mutableStateOf(-1) }
+
+    suspend fun report(positionSeconds: Long, completed: Boolean) {
+        val segments = tracker.drain()
+        val progress = LessonRepository.reportProgress(
+            lessonId = lessonId,
+            positionSeconds = positionSeconds,
+            watchedSeconds = 0L,
+            completed = completed,
+            segments = segments
+        )
         dao.upsert(
             LessonProgressEntity(
                 lessonId = lessonId,
                 positionSeconds = positionSeconds,
-                watchedSeconds = watchedSeconds,
-                completed = completed,
+                watchedSeconds = progress.watchedSeconds.toLong(),
+                completed = progress.completed,
                 updatedAt = System.currentTimeMillis()
             )
         )
@@ -143,35 +176,37 @@ fun VideoLessonScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val chapters = MockCourseContentRepository.getChapters(courseId)
-            val flatLessons = chapters.flatMap { it.lessons }
-            val index = flatLessons.indexOfFirst { it.id == lessonId }
-            val currentLesson = flatLessons.getOrNull(index)
-
-            val lesson = MockLessonRepository.getLesson(lessonId)
-            val serverProgress = MockLessonRepository.getProgress(lessonId)
+            val lesson = LessonRepository.getLesson(lessonId)
             val cached = dao.get(lessonId)
             // 以服务端进度为最终标准；服务端无记录时回退本地缓存
-            val initial = if (serverProgress > 0) serverProgress else (cached?.positionSeconds ?: 0L)
+            val initial = if (lesson.positionSeconds > 0) {
+                lesson.positionSeconds.toLong()
+            } else {
+                cached?.positionSeconds ?: 0L
+            }
             dao.upsert(
                 LessonProgressEntity(
                     lessonId = lessonId,
                     positionSeconds = initial,
-                    watchedSeconds = maxOf(initial, cached?.watchedSeconds ?: 0L),
-                    completed = cached?.completed ?: false,
+                    watchedSeconds = maxOf(lesson.watchedSeconds.toLong(), cached?.watchedSeconds ?: 0L),
+                    completed = lesson.completed,
                     updatedAt = System.currentTimeMillis()
                 )
             )
 
             pageState = PageState.Success(
                 VideoUiData(
-                    title = currentLesson?.title ?: lesson.title,
+                    title = lesson.title,
                     videoUrl = lesson.videoUrl,
                     description = lesson.description,
                     materials = lesson.materials,
                     initialPositionSeconds = initial,
-                    prevLessonId = if (index > 0) flatLessons[index - 1].id else null,
-                    nextLessonId = if (index in 0 until flatLessons.lastIndex) flatLessons[index + 1].id else null
+                    prevLessonId = lesson.prevLessonId,
+                    nextLessonId = lesson.nextLessonId,
+                    videoId = lesson.videoId,
+                    chapterId = lesson.chapterId,
+                    courseId = lesson.courseId,
+                    courseTitle = lesson.courseTitle
                 )
             )
         } catch (e: Exception) {
@@ -186,10 +221,43 @@ fun VideoLessonScreen(
     // 加载视频并在有进度时断点续播
     LaunchedEffect(data?.videoUrl, data?.initialPositionSeconds) {
         val current = data ?: return@LaunchedEffect
-        exoPlayer.setMediaItem(MediaItem.fromUri(current.videoUrl))
+        // 托管视频流由 AuthFilter 鉴权，需携带 Authorization；外链带该头无害（服务端忽略）
+        val token = com.zhixing.smartlearning.data.auth.AuthServiceLocator
+            .sessionManager.currentAccessToken()
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
+            .setDefaultRequestProperties(
+                mapOf(
+                    "Authorization" to "Bearer ${token.orEmpty()}"
+                )
+            )
+        val mediaSource = ProgressiveMediaSource.Factory(dataSourceFactory)
+            .createMediaSource(MediaItem.fromUri(current.videoUrl))
+        exoPlayer.setMediaSource(mediaSource)
         exoPlayer.prepare()
         if (current.initialPositionSeconds > 0) {
             exoPlayer.seekTo(current.initialPositionSeconds * 1000)
+        }
+    }
+
+    // AI 知识点：播放中按时间段（每 60 秒一个分片）持续刷新对应要点；拖动进度条同步刷新
+    LaunchedEffect(data?.videoId) {
+        val videoId = data?.videoId ?: return@LaunchedEffect
+        while (true) {
+            val position = (exoPlayer.currentPosition.coerceAtLeast(0L) / 1000L).toInt()
+            val segment = position / AI_SEGMENT_SECONDS
+            if (segment != lastKnowledgeSegment) {
+                lastKnowledgeSegment = segment
+                aiLoading = true
+                aiError = null
+                try {
+                    aiKnowledge = LessonRepository.getVideoKnowledge(videoId, position)
+                } catch (e: Exception) {
+                    aiError = e.message.orEmpty()
+                } finally {
+                    aiLoading = false
+                }
+            }
+            delay(2_000L)
         }
     }
 
@@ -201,6 +269,9 @@ fun VideoLessonScreen(
         while (true) {
             isPlaying = exoPlayer.isPlaying
             positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            if (exoPlayer.isPlaying) {
+                tracker.onTick(positionMs / 1000)
+            }
             val d = exoPlayer.duration
             if (d > 0) durationMs = d
             delay(500)
@@ -212,15 +283,17 @@ fun VideoLessonScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlayingNow: Boolean) {
                 if (!isPlayingNow) {
+                    tracker.pause()
                     val seconds = (exoPlayer.currentPosition / 1000).coerceAtLeast(0L)
-                    scope.launch { report(seconds, seconds, completed = false) }
+                    scope.launch { report(seconds, completed = false) }
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
+                    tracker.pause()
                     val seconds = exoPlayer.currentPosition / 1000
-                    scope.launch { report(seconds, seconds, completed = true) }
+                    scope.launch { report(seconds, completed = true) }
                 }
             }
         }
@@ -237,7 +310,7 @@ fun VideoLessonScreen(
                 val seconds = exoPlayer.currentPosition / 1000
                 if (seconds - lastReportedSeconds >= REPORT_INTERVAL_SECONDS) {
                     lastReportedSeconds = seconds
-                    report(seconds, seconds, completed = false)
+                    report(seconds, completed = false)
                 }
             }
         }
@@ -246,11 +319,12 @@ fun VideoLessonScreen(
     // 退出 / 离开页面时上报并释放播放器（使用应用级作用域确保上报完成）
     DisposableEffect(exoPlayer, lessonId) {
         onDispose {
+            tracker.pause()
             val seconds = (exoPlayer.currentPosition / 1000).coerceAtLeast(0L)
             val duration = exoPlayer.duration
             val completed = duration > 0 && seconds * 1000 >= duration - 2000
             exoPlayer.release()
-            AppScope.scope.launch { report(seconds, seconds, completed) }
+            AppScope.scope.launch { report(seconds, completed) }
         }
     }
 
@@ -331,6 +405,86 @@ fun VideoLessonScreen(
                     )
 
                     Column(modifier = Modifier.padding(20.dp)) {
+                        AiKnowledgePanel(
+                            expanded = aiPanelExpanded,
+                            onToggle = { aiPanelExpanded = !aiPanelExpanded },
+                            knowledge = aiKnowledge,
+                            summary = aiSummary,
+                            loading = aiLoading,
+                            error = aiError,
+                            onSaveNote = {
+                                val noteContent = aiKnowledge
+                                if (noteContent != null) {
+                                    scope.launch {
+                                        runCatching {
+                                            AssetsRepository.saveNote(
+                                                NoteItem(
+                                                    id = "",
+                                                    courseId = content.courseId,
+                                                    courseTitle = content.courseTitle,
+                                                    lessonId = lessonId,
+                                                    lessonTitle = content.title,
+                                                    content = noteContent,
+                                                    updatedAt = ""
+                                                )
+                                            )
+                                        }.onSuccess {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.video_ai_saved),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            },
+                            onGetSummary = {
+                                scope.launch {
+                                    aiLoading = true
+                                    aiError = null
+                                    try {
+                                        aiSummary = LessonRepository.getChapterSummary(
+                                            content.chapterId
+                                        )
+                                        aiPanelExpanded = true
+                                    } catch (e: Exception) {
+                                        aiError = e.message.orEmpty()
+                                    } finally {
+                                        aiLoading = false
+                                    }
+                                }
+                            },
+                            onGenerateNote = {
+                                scope.launch {
+                                    aiLoading = true
+                                    aiError = null
+                                    try {
+                                        val reply = AiRepository.chat(
+                                            courseId = content.courseId,
+                                            message = "请根据当前课时「${content.title}」的知识点" +
+                                                "（${aiKnowledge ?: content.description}），" +
+                                                "生成一段适合分享到学习社区的学习心得文案，" +
+                                                "150 字左右，语气亲切自然，第一人称。",
+                                            conversationId = null,
+                                            lessonId = lessonId
+                                        )
+                                        NotePublishDraft.request(reply.answer, content.courseId)
+                                        onOpenPublishNote()
+                                    } catch (e: Exception) {
+                                        aiError = e.message.orEmpty()
+                                        Toast.makeText(
+                                            context,
+                                            e.message ?: context.getString(R.string.video_ai_note_failed),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } finally {
+                                        aiLoading = false
+                                    }
+                                }
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = content.title,
                             style = MaterialTheme.typography.titleLarge,
@@ -461,6 +615,7 @@ private fun MaterialRow(material: LessonMaterial) {
     }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun PlayerSurface(
     exoPlayer: ExoPlayer,
@@ -595,4 +750,194 @@ private fun Context.findActivity(): Activity? {
         current = current.baseContext
     }
     return null
+}
+
+/**
+ * 播放区间采集：仅在播放器持续前进时累计区间；
+ * 检测到拖动（时间跳变超过 [MAX_GAP_SECONDS]）立即断开，避免拖动被计入观看时长。
+ */
+private class WatchSegmentTracker {
+
+    private var startSecond = -1L
+    private var lastSecond = -1L
+    private val pending = mutableListOf<WatchSegment>()
+
+    fun onTick(seconds: Long) {
+        if (seconds < 0) return
+        if (startSecond < 0) {
+            startSecond = seconds
+            lastSecond = seconds
+            return
+        }
+        if (seconds < lastSecond || seconds - lastSecond > MAX_GAP_SECONDS) {
+            closeSegment()
+            startSecond = seconds
+            lastSecond = seconds
+            return
+        }
+        lastSecond = seconds
+    }
+
+    fun pause() {
+        closeSegment()
+    }
+
+    fun drain(): List<WatchSegment> {
+        closeSegment()
+        if (pending.isEmpty()) return emptyList()
+        val result = pending.toList()
+        pending.clear()
+        return result
+    }
+
+    private fun closeSegment() {
+        val start = startSecond
+        val end = lastSecond
+        if (start >= 0 && end - start >= MIN_SEGMENT_SECONDS) {
+            pending.add(WatchSegment(start.toInt(), end.toInt()))
+        }
+        startSecond = -1L
+        lastSecond = -1L
+    }
+
+    private companion object {
+        const val MAX_GAP_SECONDS = 2L
+        const val MIN_SEGMENT_SECONDS = 1L
+    }
+}
+
+/** AI 知识点分片间隔（秒），与后端字幕分片对齐。 */
+private const val AI_SEGMENT_SECONDS = 60
+
+/**
+ * 视频播放页 AI 知识点面板：可收起展开。
+ * 播放 / 拖动进度条时由外层按时间段刷新 [knowledge]；[summary] 为章节整体总结。
+ */
+@Composable
+private fun AiKnowledgePanel(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    knowledge: String?,
+    summary: String?,
+    loading: Boolean,
+    error: String?,
+    onSaveNote: () -> Unit,
+    onGetSummary: () -> Unit,
+    onGenerateNote: () -> Unit
+) {
+    val friendlyError = error?.takeIf { it.isNotBlank() }?.let {
+        if (it.contains("402") || it.contains("余额")) {
+            stringResource(R.string.video_ai_insufficient_balance)
+        } else {
+            stringResource(R.string.video_ai_error)
+        }
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.video_ai_panel_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onToggle) {
+                    Text(
+                        text = if (expanded) "收起" else "展开",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+
+            if (expanded) {
+                Spacer(modifier = Modifier.height(6.dp))
+                if (loading) {
+                    Text(
+                        text = stringResource(R.string.video_ai_loading),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if (friendlyError != null) {
+                    Text(
+                        text = friendlyError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.video_ai_knowledge_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = knowledge?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.video_ai_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    summary?.takeIf { it.isNotBlank() }?.let { text ->
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = stringResource(R.string.video_ai_summary_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onSaveNote,
+                        enabled = knowledge?.isNotBlank() == true,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.video_ai_save_note),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onGetSummary,
+                        enabled = !loading,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.video_ai_get_summary),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onGenerateNote,
+                        enabled = !loading,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.video_ai_generate_note),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

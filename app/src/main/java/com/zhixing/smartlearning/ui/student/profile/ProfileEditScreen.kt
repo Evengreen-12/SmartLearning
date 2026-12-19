@@ -34,7 +34,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockProfileRepository
+import com.zhixing.smartlearning.data.repository.ProfileRepository
 import com.zhixing.smartlearning.data.model.StudentProfile
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
@@ -53,7 +53,7 @@ fun ProfileEditScreen(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    val existingProfile = remember { MockProfileRepository.profileFlow.value }
+    val existingProfile = remember { ProfileRepository.profileFlow.value }
     var pageState by remember {
         mutableStateOf<PageState<StudentProfile>>(
             existingProfile?.let { PageState.Success(it) } ?: PageState.Loading
@@ -89,7 +89,7 @@ fun ProfileEditScreen(
     suspend fun loadProfile() {
         pageState = PageState.Loading
         try {
-            val profile = MockProfileRepository.loadProfile()
+            val profile = ProfileRepository.loadProfile()
             nickname = profile.nickname
             realName = profile.realName
             school = profile.school
@@ -161,7 +161,7 @@ fun ProfileEditScreen(
         saving = true
         scope.launch {
             try {
-                val updated = MockProfileRepository.updateProfile(
+                val updated = ProfileRepository.updateProfile(
                     nickname = nickname,
                     realName = realName,
                     school = school,

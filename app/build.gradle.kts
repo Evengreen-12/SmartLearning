@@ -80,6 +80,7 @@ dependencies {
     implementation(libs.retrofit.converter.gson)
     implementation(libs.gson)
     implementation(libs.okhttp)
+    implementation(libs.coil.compose)
 
     // Media3：视频播放
     implementation(libs.androidx.media3.exoplayer)

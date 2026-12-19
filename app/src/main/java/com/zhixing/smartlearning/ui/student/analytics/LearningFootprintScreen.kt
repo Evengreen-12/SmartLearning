@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zhixing.smartlearning.data.mock.MockAnalyticsRepository
+import com.zhixing.smartlearning.data.repository.AnalyticsRepository
 import com.zhixing.smartlearning.data.model.FootprintBarPoint
 import com.zhixing.smartlearning.data.model.FootprintData
 import com.zhixing.smartlearning.data.model.FootprintDay
@@ -77,6 +78,7 @@ fun LearningFootprintScreen(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
+    val courseOptions by AnalyticsRepository.courseOptions.collectAsState()
     var selectedCourseId by rememberSaveable { mutableStateOf<String?>(null) }
     var heatmapMode by rememberSaveable { mutableIntStateOf(0) } // 0 日 / 1 月
     var barMode by rememberSaveable { mutableIntStateOf(0) } // 0 每天 / 1 每周
@@ -86,12 +88,13 @@ fun LearningFootprintScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            pageState = PageState.Success(MockAnalyticsRepository.getFootprint(selectedCourseId))
+            pageState = PageState.Success(AnalyticsRepository.getFootprint(selectedCourseId))
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
         }
     }
 
+    LaunchedEffect(Unit) { AnalyticsRepository.loadCourseOptions() }
     LaunchedEffect(selectedCourseId) { load() }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -108,7 +111,7 @@ fun LearningFootprintScreen(
                     colors = footprintChipColors()
                 )
             }
-            items(MockAnalyticsRepository.courseOptions) { (courseId, title) ->
+            items(courseOptions) { (courseId, title) ->
                 FilterChip(
                     selected = selectedCourseId == courseId,
                     onClick = { selectedCourseId = courseId },

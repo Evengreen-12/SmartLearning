@@ -20,6 +20,7 @@ import com.zhixing.smartlearning.R
 @Composable
 fun CourseHomeScreen(
     onCourseClick: (String) -> Unit,
+    onNoteClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -32,7 +33,8 @@ fun CourseHomeScreen(
         )
         CoursesScreen(
             onCourseClick = onCourseClick,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            onNoteClick = onNoteClick
         )
     }
 }

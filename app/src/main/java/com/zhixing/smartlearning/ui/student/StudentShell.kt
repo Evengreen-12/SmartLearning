@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +31,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.zhixing.smartlearning.R
+import com.zhixing.smartlearning.data.repository.CourseRepository
 import com.zhixing.smartlearning.navigation.StudentDestination
+import com.zhixing.smartlearning.ui.student.course.AiAssistantScreen
 import com.zhixing.smartlearning.ui.components.FeaturePlaceholderScreen
 import com.zhixing.smartlearning.ui.components.ZhxBottomBar
 import com.zhixing.smartlearning.ui.components.ZhxBottomItem
@@ -42,6 +45,8 @@ import com.zhixing.smartlearning.ui.student.course.CourseMoreScreen
 import com.zhixing.smartlearning.ui.student.course.DiscussionDetailScreen
 import com.zhixing.smartlearning.ui.student.course.DiscussionScreen
 import com.zhixing.smartlearning.ui.student.course.VideoLessonScreen
+import com.zhixing.smartlearning.ui.student.community.NoteDetailScreen
+import com.zhixing.smartlearning.ui.student.community.NotePublishScreen
 import com.zhixing.smartlearning.ui.student.courses.CourseHomeScreen
 import com.zhixing.smartlearning.ui.student.courses.MyCoursesScreen
 import com.zhixing.smartlearning.ui.student.home.AnnouncementDetailScreen
@@ -49,12 +54,17 @@ import com.zhixing.smartlearning.ui.student.home.AnnouncementListScreen
 import com.zhixing.smartlearning.ui.student.home.StudentHomeScreen
 import com.zhixing.smartlearning.ui.student.home.TaskDetailScreen
 import com.zhixing.smartlearning.ui.student.home.TodoListScreen
+import com.zhixing.smartlearning.data.model.ExamInfo
+import com.zhixing.smartlearning.data.model.ExamStatus
 import com.zhixing.smartlearning.ui.student.profile.AssetPostDetailScreen
 import com.zhixing.smartlearning.ui.student.profile.LearningAssetsScreen
 import com.zhixing.smartlearning.ui.student.profile.ProfileEditScreen
 import com.zhixing.smartlearning.ui.student.profile.ProfileScreen
+import com.zhixing.smartlearning.ui.student.profile.OrderListScreen
 import com.zhixing.smartlearning.ui.student.profile.SettingsScreen
+import com.zhixing.smartlearning.ui.student.study.ExamIntroScreen
 import com.zhixing.smartlearning.ui.student.study.ExamListScreen
+import com.zhixing.smartlearning.ui.student.study.ExamResultScreen
 import com.zhixing.smartlearning.ui.student.study.ExamTakingScreen
 import com.zhixing.smartlearning.ui.student.study.LiveClassScreen
 import com.zhixing.smartlearning.ui.student.study.ScoreCenterScreen
@@ -69,6 +79,11 @@ import com.zhixing.smartlearning.ui.student.study.WrongAnswersScreen
 @Composable
 fun StudentShell(onLogout: () -> Unit) {
     val navController = rememberNavController()
+
+    // 进入学生端后预取课程分类与课程，供详情 / 讨论页同步展示课程标题
+    LaunchedEffect(Unit) {
+        CourseRepository.prefetch()
+    }
 
     val tabs = listOf(
         ZhxBottomItem(StudentDestination.Home.route, stringResource(R.string.student_tab_home), Icons.Outlined.Home),
@@ -216,6 +231,9 @@ fun StudentShell(onLogout: () -> Unit) {
                         navController.navigate(
                             StudentDestination.CourseDetail.createRoute(courseId)
                         )
+                    },
+                    onNoteClick = { noteId ->
+                        navController.navigate(StudentDestination.NoteDetail.createRoute(noteId))
                     }
                 )
             }
@@ -257,11 +275,43 @@ fun StudentShell(onLogout: () -> Unit) {
             composable(StudentDestination.StudyExams.route) {
                 ExamListScreen(
                     onBack = { navController.popBackStack() },
-                    onStartExam = { examId ->
-                        navController.navigate(StudentDestination.StudyExamTaking.createRoute(examId))
+                    onOpenExam = { exam ->
+                        // 有进行中的答卷直接续考，其余先看考前须知
+                        if (exam.status == ExamStatus.IN_PROGRESS) {
+                            navController.navigate(
+                                StudentDestination.StudyExamTaking.createRoute(exam.id)
+                            )
+                        } else {
+                            navController.navigate(
+                                StudentDestination.StudyExamIntro.createRoute(exam.id)
+                            )
+                        }
                     },
                     onOpenScores = {
                         navController.navigate(StudentDestination.StudyScores.route)
+                    }
+                )
+            }
+
+            // 考前确认
+            composable(
+                route = StudentDestination.StudyExamIntro.route,
+                arguments = listOf(
+                    navArgument(StudentDestination.ARG_EXAM_ID) { type = NavType.StringType }
+                )
+            ) { entry ->
+                val examId = entry.arguments
+                    ?.getString(StudentDestination.ARG_EXAM_ID)
+                    .orEmpty()
+                ExamIntroScreen(
+                    examId = examId,
+                    onBack = { navController.popBackStack() },
+                    onStartExam = {
+                        navController.navigate(
+                            StudentDestination.StudyExamTaking.createRoute(examId)
+                        ) {
+                            popUpTo(StudentDestination.StudyExamIntro.route) { inclusive = true }
+                        }
                     }
                 )
             }
@@ -279,6 +329,30 @@ fun StudentShell(onLogout: () -> Unit) {
                 ExamTakingScreen(
                     examId = examId,
                     onBack = { navController.popBackStack() },
+                    onFinished = { attemptId ->
+                        // 交卷成功直接进入成绩详情报告（未发布的正式卷会显示待批阅说明）
+                        navController.navigate(
+                            StudentDestination.StudyExamResult.createRoute(attemptId)
+                        ) {
+                            popUpTo(StudentDestination.StudyExams.route)
+                        }
+                    }
+                )
+            }
+
+            // 成绩详情报告（逐题解析）
+            composable(
+                route = StudentDestination.StudyExamResult.route,
+                arguments = listOf(
+                    navArgument(StudentDestination.ARG_ATTEMPT_ID) { type = NavType.StringType }
+                )
+            ) { entry ->
+                val attemptId = entry.arguments
+                    ?.getString(StudentDestination.ARG_ATTEMPT_ID)
+                    .orEmpty()
+                ExamResultScreen(
+                    attemptId = attemptId,
+                    onBack = { navController.popBackStack() },
                     onOpenScores = {
                         navController.navigate(StudentDestination.StudyScores.route) {
                             popUpTo(StudentDestination.StudyExams.route)
@@ -289,7 +363,14 @@ fun StudentShell(onLogout: () -> Unit) {
 
             // 成绩中心
             composable(StudentDestination.StudyScores.route) {
-                ScoreCenterScreen(onBack = { navController.popBackStack() })
+                ScoreCenterScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenResult = { attemptId ->
+                        navController.navigate(
+                            StudentDestination.StudyExamResult.createRoute(attemptId)
+                        )
+                    }
+                )
             }
 
             // 错题中心
@@ -316,6 +397,9 @@ fun StudentShell(onLogout: () -> Unit) {
                     },
                     onOpenSettings = {
                         navController.navigate(StudentDestination.Settings.route)
+                    },
+                    onOpenOrders = {
+                        navController.navigate(StudentDestination.Orders.route)
                     }
                 )
             }
@@ -343,6 +427,9 @@ fun StudentShell(onLogout: () -> Unit) {
                     },
                     onOpenPost = { postId ->
                         navController.navigate(StudentDestination.AssetPostDetail.createRoute(postId))
+                    },
+                    onPublishNote = {
+                        navController.navigate(StudentDestination.NotePublish.route)
                     }
                 )
             }
@@ -368,6 +455,45 @@ fun StudentShell(onLogout: () -> Unit) {
                 SettingsScreen(
                     onBack = { navController.popBackStack() },
                     onLogout = onLogout
+                )
+            }
+
+            // 购买记录
+            composable(StudentDestination.Orders.route) {
+                OrderListScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenCourse = { courseId ->
+                        navController.navigate(
+                            StudentDestination.CourseDetail.createRoute(courseId)
+                        )
+                    }
+                )
+            }
+
+            // 发布学习种草笔记（需注册在参数路由之前）
+            composable(StudentDestination.NotePublish.route) {
+                NotePublishScreen(
+                    onBack = { navController.popBackStack() },
+                    onPublished = { navController.popBackStack() }
+                )
+            }
+
+            // 种草笔记详情
+            composable(
+                route = StudentDestination.NoteDetail.route,
+                arguments = listOf(
+                    navArgument("noteId") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val noteId = entry.arguments?.getString("noteId").orEmpty()
+                NoteDetailScreen(
+                    noteId = noteId,
+                    onBack = { navController.popBackStack() },
+                    onOpenCourse = { courseId ->
+                        navController.navigate(
+                            StudentDestination.CourseDetail.createRoute(courseId)
+                        )
+                    }
                 )
             }
 
@@ -513,6 +639,9 @@ fun StudentShell(onLogout: () -> Unit) {
                     },
                     onOpenAiAssistant = { cid ->
                         navController.navigate(StudentDestination.AiAssistant.createRoute(cid))
+                    },
+                    onOpenPublishNote = {
+                        navController.navigate(StudentDestination.NotePublish.route)
                     }
                 )
             }
@@ -559,36 +688,19 @@ fun StudentShell(onLogout: () -> Unit) {
                 )
             }
 
-            // AI 课程助教（占位）
+            // AI 课程助教
             composable(
                 route = StudentDestination.AiAssistant.route,
                 arguments = listOf(
                     navArgument(StudentDestination.ARG_COURSE_ID) { type = NavType.StringType }
                 )
-            ) {
-                AiAssistantPlaceholder(onBack = { navController.popBackStack() })
-            }
-        }
-    }
-}
-
-@Composable
-private fun AiAssistantPlaceholder(onBack: () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        FeaturePlaceholderScreen(
-            title = stringResource(R.string.ai_title),
-            features = listOf(stringResource(R.string.ai_placeholder))
-        )
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp)
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = stringResource(R.string.action_back),
-                    tint = MaterialTheme.colorScheme.onBackground
+            ) { entry ->
+                val courseId = entry.arguments
+                    ?.getString(StudentDestination.ARG_COURSE_ID)
+                    .orEmpty()
+                AiAssistantScreen(
+                    courseId = courseId,
+                    onBack = { navController.popBackStack() }
                 )
             }
         }

@@ -1,8 +1,16 @@
 package com.zhixing.smartlearning.data.network
 
+import com.google.gson.Gson
 import com.zhixing.smartlearning.data.auth.remote.AuthApi
+import com.zhixing.smartlearning.data.auth.remote.TokenResponseDto
 import com.zhixing.smartlearning.data.session.SessionManager
+import okhttp3.Authenticator
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.Route
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
@@ -12,16 +20,29 @@ import java.util.concurrent.TimeUnit
  *
  * Base URL 通过 [baseUrl] 参数传入（生产默认值来自 BuildConfig），
  * 保证只在单一位置配置，不在多处硬编码。
+ *
+ * 所有业务接口共用同一套 OkHttp 配置：请求自动携带 `Authorization`；
+ * 遇到 401 时用 Refresh Token 单飞续期并重试原请求一次，
+ * 续期失败则维持 401，由调用方按会话失效处理。
  */
 object ApiClientFactory {
 
-    fun build(baseUrl: String, sessionManager: SessionManager): AuthApi {
+    fun build(baseUrl: String, sessionManager: SessionManager): AuthApi =
+        buildService(baseUrl, sessionManager, AuthApi::class.java)
+
+    /** 通用 Retrofit 构建：所有业务接口共用同一套超时、鉴权与令牌续期配置。 */
+    fun <T> buildService(
+        baseUrl: String,
+        sessionManager: SessionManager,
+        service: Class<T>
+    ): T {
         val okHttpClient = OkHttpClient.Builder()
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .addInterceptor(AuthHeaderInterceptor(sessionManager))
+            .authenticator(TokenRefreshAuthenticator(baseUrl, sessionManager))
             .build()
 
         return Retrofit.Builder()
@@ -29,8 +50,82 @@ object ApiClientFactory {
             .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
-            .create(AuthApi::class.java)
+            .create(service)
     }
+
+    /**
+     * 401 续期器。单飞语义：拿不到锁或发现令牌已被其他线程刷新时，
+     * 直接用最新令牌重试，避免旧 Refresh Token 被并发重复使用。
+     */
+    private class TokenRefreshAuthenticator(
+        private val baseUrl: String,
+        private val sessionManager: SessionManager
+    ) : Authenticator {
+
+        private val gson = Gson()
+
+        override fun authenticate(route: Route?, response: Response): Request? {
+            val session = sessionManager.currentSession() ?: return null
+            val failedToken = response.request.header(AUTHORIZATION)
+                ?.removePrefix(BEARER_PREFIX)
+            if (failedToken != null && failedToken != session.accessToken) {
+                // 令牌已被其他请求刷新，直接用新令牌重试
+                return retryWith(session.accessToken, response.request)
+            }
+            synchronized(this) {
+                val latest = sessionManager.currentSession() ?: return null
+                if (failedToken != null && failedToken != latest.accessToken) {
+                    return retryWith(latest.accessToken, response.request)
+                }
+                val refreshToken = latest.refreshToken
+                if (refreshToken.isBlank()) {
+                    return null
+                }
+                val refreshed = runCatching { performRefresh(refreshToken) }.getOrNull()
+                    ?: return null
+                sessionManager.save(
+                    latest.copy(
+                        accessToken = refreshed.first,
+                        refreshToken = refreshed.second
+                    )
+                )
+                return retryWith(refreshed.first, response.request)
+            }
+        }
+
+        /** 用独立的裸 OkHttp 调刷新接口，避免走业务拦截器造成递归。 */
+        private fun performRefresh(refreshToken: String): Pair<String, String>? {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .build()
+            val body = "{\"refresh_token\":\"$refreshToken\"}"
+                .toRequestBody(JSON_MEDIA_TYPE)
+            val request = Request.Builder()
+                .url(baseUrl + REFRESH_PATH)
+                .post(body)
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val payload = response.body?.string() ?: return null
+                val dto = runCatching {
+                    gson.fromJson(payload, TokenResponseDto::class.java)
+                }.getOrNull() ?: return null
+                if (dto.accessToken.isBlank() || dto.refreshToken.isBlank()) return null
+                return dto.accessToken to dto.refreshToken
+            }
+        }
+
+        private fun retryWith(token: String, failed: Request): Request =
+            failed.newBuilder()
+                .header(AUTHORIZATION, BEARER_PREFIX + token)
+                .build()
+    }
+
+    private const val AUTHORIZATION = "Authorization"
+    private const val BEARER_PREFIX = "Bearer "
+    private const val REFRESH_PATH = "api/v1/auth/refresh"
+    private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaTypeOrNull()
 
     private const val CONNECT_TIMEOUT_SECONDS = 10L
     private const val READ_TIMEOUT_SECONDS = 15L

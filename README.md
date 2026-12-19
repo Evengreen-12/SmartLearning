@@ -6,8 +6,8 @@
 Android Kotlin + Jetpack Compose + Retrofit/OkHttp  →  Tomcat 9 + Java Servlet + JDBC  →  MySQL 8
 ```
 
-当前已完成**公共认证模块**：学生/教师注册、密码登录、邮箱验证码登录、找回密码、退出登录与令牌刷新。
-后续课程、公告、考试等业务可在同一工程上继续开发。
+当前已完成**公共认证模块**与**学生端全部业务**：课程广场 / 订阅 / 视频学习与进度、首页待办与公告、在线考试（五题型）、
+成绩与错题、讨论区、智能推荐、学情分析、个人中心与学习资产、AI 助教。学生端页面全部使用真实 Tomcat + MySQL 数据。
 
 ---
 
@@ -218,7 +218,7 @@ cd server-java
 常用参数：
 
 ```powershell
-.\scripts\run.ps1 -SkipTests      # 构建时跳过 49 个测试
+.\scripts\run.ps1 -SkipTests      # 构建时跳过 63 个测试
 .\scripts\run.ps1 -Rebuild        # 强制重新构建
 .\scripts\run.ps1 -ForceRestart   # 即使已在运行也重启
 .\scripts\stop.ps1                # 停止后端
@@ -292,7 +292,7 @@ curl.exe --noproxy "*" http://127.0.0.1:8080/api/v1/health/db
 ## 12. 测试与构建命令
 
 ```powershell
-# 后端：完整构建（49 个自动化测试）+ WAR
+# 后端：完整构建（63 个自动化测试）+ WAR
 cd server-java
 .\mvnw.cmd clean package
 
@@ -305,7 +305,7 @@ cd server-java
 .\gradlew.bat lintDebug
 ```
 
-- Android 单元测试 59 项、Java 后端测试 49 项，均为有效覆盖，不要通过删除测试来“通过”；
+- Android 单元测试 59 项、Java 后端测试 63 项，均为有效覆盖，不要通过删除测试来“通过”；
 - `targetSdk=30` 的 Lint 提示按课程要求保留，不擅自升级课程目标版本。
 
 新增业务时：
@@ -374,9 +374,22 @@ git push -u origin feature/<你的功能>
 
 - [x] 前后端代码统一到仓库根目录，`app/` 与 `server-java/` 唯一；
 - [x] Android 登录/注册/找回密码/会话管理可用，59 项单元测试通过；
-- [x] Java 后端 49 项自动化测试通过，WAR 可部署，健康检查与 MySQL 连接正常；
+- [x] 学生端课程、视频进度、考试、成绩、讨论、推荐、学情、个人中心均接入真实后端；
+- [x] Java 后端 63 项自动化测试通过，WAR 可部署，健康检查与 MySQL 连接正常；
 - [x] 一键启动、环境自动发现、数据库脚本、配置模板齐全；
+- [ ] **视频画面 / AI / 直播**：依赖外网、AI Key、MediaMTX，当前环境未验证（见学生端测试报告）；
 - [ ] **跨电脑可移植性**：脚本与文档已按新电脑设计，但尚未在第二台电脑实际部署验收。
+
+学生端交付文档：
+
+- [需求与完成情况](docs/STUDENT_REQUIREMENTS.md)
+- [接口契约](docs/STUDENT_API.md)
+- [数据库设计](docs/DATABASE_DESIGN.md)
+- [测试报告](docs/STUDENT_TEST_REPORT.md)
+- [验收清单](docs/STUDENT_ACCEPTANCE.md)
+- [教师端接入](docs/TEACHER_INTEGRATION.md)
+- [AI 辅助开发记录](docs/AI_ASSISTED_DEVELOPMENT.md)
+- [在线考试答辩说明](docs/EXAM_DEFENSE.md)
 
 详细后端说明见 [server-java/README.md](server-java/README.md) 与
 [server-java/docs/DEPLOYMENT.md](server-java/docs/DEPLOYMENT.md)。

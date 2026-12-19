@@ -49,7 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockAnalyticsRepository
+import com.zhixing.smartlearning.data.repository.AnalyticsRepository
 import com.zhixing.smartlearning.data.model.AnalyticsPeriod
 import com.zhixing.smartlearning.data.model.CourseProgressItem
 import com.zhixing.smartlearning.data.model.PeriodSummary
@@ -80,7 +80,7 @@ fun AnalyticsOverviewScreen(
     suspend fun load(showLoading: Boolean = true) {
         if (showLoading) pageState = PageState.Loading
         try {
-            pageState = PageState.Success(MockAnalyticsRepository.getOverview(selectedPeriod))
+            pageState = PageState.Success(AnalyticsRepository.getOverview(selectedPeriod))
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
         }

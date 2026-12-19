@@ -27,6 +27,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -51,9 +52,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockAssetsRepository
-import com.zhixing.smartlearning.data.mock.MockCourseContentRepository
-import com.zhixing.smartlearning.data.mock.MockCourseRepository
+import com.zhixing.smartlearning.data.repository.AssetsRepository
+import com.zhixing.smartlearning.data.repository.CourseContentRepository
+import com.zhixing.smartlearning.data.repository.CourseRepository
 import com.zhixing.smartlearning.data.model.Course
 import com.zhixing.smartlearning.data.model.CourseSort
 import com.zhixing.smartlearning.data.model.FavoriteItem
@@ -82,7 +83,8 @@ fun LearningAssetsScreen(
     onBack: () -> Unit,
     onOpenCourse: (String) -> Unit,
     onOpenPost: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPublishNote: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -101,12 +103,12 @@ fun LearningAssetsScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val favorites = MockAssetsRepository.getFavorites()
-            val notes = MockAssetsRepository.getNotes()
-            val posts = MockAssetsRepository.getPosts()
-            val courses = MockCourseRepository.fetchCourses(
+            val favorites = AssetsRepository.getFavorites()
+            val notes = AssetsRepository.getNotes()
+            val posts = AssetsRepository.getPosts()
+            val courses = CourseRepository.fetchCourses(
                 keyword = "",
-                categoryId = MockCourseRepository.ALL_CATEGORY_ID,
+                categoryId = CourseRepository.ALL_CATEGORY_ID,
                 sort = CourseSort.HOT,
                 page = 1,
                 pageSize = 100
@@ -172,7 +174,7 @@ fun LearningAssetsScreen(
                         onSelectCourse = { selectedCourseTitle = it },
                         onCancelFavorite = { favorite ->
                             scope.launch {
-                                MockAssetsRepository.cancelFavorite(favorite.id)
+                                AssetsRepository.cancelFavorite(favorite.id)
                                 updateData { current ->
                                     current.copy(favorites = current.favorites.filterNot { it.id == favorite.id })
                                 }
@@ -189,6 +191,7 @@ fun LearningAssetsScreen(
                         notes = data.notes,
                         selectedCourseTitle = selectedCourseTitle,
                         onSelectCourse = { selectedCourseTitle = it },
+                        onPublishNote = onPublishNote,
                         onAddNote = {
                             editingNote = null
                             showNoteDialog = true
@@ -199,7 +202,7 @@ fun LearningAssetsScreen(
                         },
                         onDeleteNote = { note ->
                             scope.launch {
-                                MockAssetsRepository.deleteNote(note.id)
+                                AssetsRepository.deleteNote(note.id)
                                 updateData { current ->
                                     current.copy(notes = current.notes.filterNot { it.id == note.id })
                                 }
@@ -246,7 +249,7 @@ fun LearningAssetsScreen(
                     updatedAt = "刚刚"
                 )
                 scope.launch {
-                    val saved = MockAssetsRepository.saveNote(draft)
+                    val saved = AssetsRepository.saveNote(draft)
                     updateData { current ->
                         val exists = current.notes.any { it.id == saved.id }
                         val notes = if (exists) {
@@ -395,6 +398,7 @@ private fun NotesTab(
     notes: List<NoteItem>,
     selectedCourseTitle: String?,
     onSelectCourse: (String?) -> Unit,
+    onPublishNote: () -> Unit,
     onAddNote: () -> Unit,
     onEditNote: (NoteItem) -> Unit,
     onDeleteNote: (NoteItem) -> Unit
@@ -413,8 +417,14 @@ private fun NotesTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
         ) {
+            OutlinedButton(
+                onClick = onPublishNote,
+                shape = RoundedCornerShape(50)
+            ) {
+                Text(text = stringResource(R.string.note_publish_entry))
+            }
             Button(
                 onClick = onAddNote,
                 shape = RoundedCornerShape(50)
@@ -615,7 +625,7 @@ private fun NoteEditorDialog(
             emptyList()
         } else {
             runCatching {
-                MockCourseContentRepository.getChapters(selectedCourseId).flatMap { it.lessons }
+                CourseContentRepository.getChapters(selectedCourseId).flatMap { it.lessons }
             }.getOrDefault(emptyList())
         }
     }

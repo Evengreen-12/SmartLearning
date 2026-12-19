@@ -38,7 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockDiscussionRepository
+import com.zhixing.smartlearning.data.repository.DiscussionRepository
 import com.zhixing.smartlearning.data.model.Discussion
 import com.zhixing.smartlearning.data.model.Reply
 import com.zhixing.smartlearning.ui.components.PageState
@@ -54,8 +54,8 @@ private data class DiscussionThread(
  * 帖子详情页：展示帖子内容与全部回复楼层，支持回复。
  *
  * 数据请求位置：
- * - GET replies -> [MockDiscussionRepository.getReplies]
- * - POST replies -> [MockDiscussionRepository.createReply]
+ * - GET replies -> [DiscussionRepository.getReplies]
+ * - POST replies -> [DiscussionRepository.createReply]
  * 编辑 / 删除仅允许本人操作，权限由后端校验。
  */
 @Composable
@@ -73,11 +73,11 @@ fun DiscussionDetailScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val discussion = MockDiscussionRepository.getDiscussion(courseId, discussionId)
+            val discussion = DiscussionRepository.getDiscussion(courseId, discussionId)
             if (discussion == null) {
                 pageState = PageState.Empty
             } else {
-                val replies = MockDiscussionRepository.getReplies(discussionId)
+                val replies = DiscussionRepository.getReplies(courseId, discussionId)
                 pageState = PageState.Success(DiscussionThread(discussion, replies))
             }
         } catch (e: Exception) {
@@ -94,7 +94,7 @@ fun DiscussionDetailScreen(
         scope.launch {
             try {
                 // POST replies
-                MockDiscussionRepository.createReply(discussionId, content)
+                DiscussionRepository.createReply(courseId, discussionId, content)
                 replyText = ""
                 load()
             } finally {

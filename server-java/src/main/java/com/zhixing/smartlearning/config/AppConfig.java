@@ -283,6 +283,89 @@ public final class AppConfig {
         return get("APP_ENV", "development");
     }
 
+    // ------------------------------------------------------------------
+    // 学生端业务
+    // ------------------------------------------------------------------
+    /** 视频有效观看覆盖率阈值（默认 0.9，即覆盖 90% 时长判定完成）。 */
+    public double learningCompletionRatio() {
+        String value = get("LEARNING_COMPLETION_RATIO", "0.9").trim();
+        try {
+            double ratio = Double.parseDouble(value);
+            if (ratio <= 0 || ratio > 1) {
+                return 0.9;
+            }
+            return ratio;
+        } catch (NumberFormatException e) {
+            return 0.9;
+        }
+    }
+
+    /** 单次进度上报计入学习时长的上限（秒），防止伪造超长学习时长。 */
+    public int learningMaxReportSeconds() {
+        return getInt("LEARNING_MAX_REPORT_SECONDS", 600);
+    }
+
+    // ------------------------------------------------------------------
+    // 视频资源托管
+    // ------------------------------------------------------------------
+
+    /** 视频文件存储根目录；未配置时优先使用 {catalina.base}/videos，再回退用户目录。 */
+    public java.nio.file.Path videoStorageDir() {
+        String configured = get("VIDEO_STORAGE_DIR", "").trim();
+        if (!configured.isEmpty()) {
+            return java.nio.file.Path.of(configured);
+        }
+        String catalinaBase = System.getProperty("catalina.base");
+        if (catalinaBase != null && !catalinaBase.isBlank()) {
+            return java.nio.file.Path.of(catalinaBase, "videos");
+        }
+        return java.nio.file.Path.of(System.getProperty("user.home"),
+                "smartlearning", "videos");
+    }
+
+    /** 单个视频文件大小上限（MB），默认 200。 */
+    public int videoMaxSizeMb() {
+        return getInt("VIDEO_MAX_SIZE_MB", 200);
+    }
+
+    /**
+     * 授权视频导入源主机白名单（逗号分隔）。
+     * 为空时链接导入功能整体禁用——这是防滥用边界：只允许从授权资源站导入，绝非通用爬虫。
+     */
+    public java.util.List<String> videoImportAllowedHosts() {
+        String raw = get("IMPORT_ALLOWED_HOSTS", "").trim();
+        java.util.List<String> hosts = new java.util.ArrayList<>();
+        if (!raw.isEmpty()) {
+            for (String host : raw.split(",")) {
+                String trimmed = host.trim().toLowerCase();
+                if (!trimmed.isEmpty()) {
+                    hosts.add(trimmed);
+                }
+            }
+        }
+        return hosts;
+    }
+
+    public String aiBaseUrl() {
+        return get("AI_BASE_URL", "");
+    }
+
+    public String aiApiKey() {
+        return get("AI_API_KEY", "");
+    }
+
+    public String aiModel() {
+        return get("AI_MODEL", "");
+    }
+
+    public int aiTimeoutSeconds() {
+        return getInt("AI_TIMEOUT_SECONDS", 60);
+    }
+
+    public boolean aiConfigured() {
+        return !aiBaseUrl().isBlank() && !aiApiKey().isBlank() && !aiModel().isBlank();
+    }
+
     /** 启动日志摘要：只包含非敏感信息。 */
     public String startupSummary() {
         return "APP_ENV=" + appEnv()

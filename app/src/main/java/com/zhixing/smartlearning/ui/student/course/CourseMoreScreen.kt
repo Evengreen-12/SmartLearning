@@ -32,9 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockCourseRepository
-import com.zhixing.smartlearning.data.mock.MockDiscussionRepository
-import com.zhixing.smartlearning.data.mock.MockHomeRepository
+import com.zhixing.smartlearning.data.repository.CourseRepository
+import com.zhixing.smartlearning.data.repository.DiscussionRepository
+import com.zhixing.smartlearning.data.repository.HomeRepository
 import com.zhixing.smartlearning.data.model.Discussion
 import com.zhixing.smartlearning.data.model.DiscussionSort
 import com.zhixing.smartlearning.data.model.StudyTodo
@@ -65,7 +65,7 @@ fun CourseMoreScreen(
     modifier: Modifier = Modifier
 ) {
     val courseName = remember(courseId) {
-        MockCourseRepository.findCourse(courseId)?.title ?: "课程更多"
+        CourseRepository.findCourse(courseId)?.title ?: "课程更多"
     }
     val scope = rememberCoroutineScope()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -74,12 +74,12 @@ fun CourseMoreScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val discussions = MockDiscussionRepository.getDiscussions(
+            val discussions = DiscussionRepository.getDiscussions(
                 courseId = courseId,
-                category = MockDiscussionRepository.ALL_CATEGORY,
+                category = DiscussionRepository.ALL_CATEGORY,
                 sort = DiscussionSort.LATEST
             )
-            val tasks = MockHomeRepository.getCourseTasks(courseId)
+            val tasks = HomeRepository.getCourseTasks(courseId)
             pageState = PageState.Success(
                 CourseMoreData(
                     discussions = discussions,

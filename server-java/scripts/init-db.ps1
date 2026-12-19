@@ -43,15 +43,31 @@ try {
         Write-Host '将只补齐缺失的表与演示数据，不会删除或修改已有数据。' -ForegroundColor Yellow
     }
 
+    # 用 cmd 输入重定向把 SQL 文件原样交给 mysql：
+    # PowerShell 管道会按本地代码页重新编码，导致中文被替换为 '?'，因此不能直接管道。
+    function Invoke-SqlFile([string]$path) {
+        $cmdLine = '"' + $mysql + '" --default-character-set=utf8mb4 -h ' + $dbHost +
+            ' -P ' + $dbPort + ' -u ' + $migrationUser + ' ' + $dbName + ' < "' + $path + '"'
+        & cmd /c $cmdLine
+        if ($LASTEXITCODE -ne 0) {
+            throw "执行 $([System.IO.Path]::GetFileName($path)) 失败。"
+        }
+    }
+
     Write-Host '===== 执行 schema.sql（CREATE TABLE IF NOT EXISTS，安全重复执行）=====' -ForegroundColor Cyan
-    Get-Content (Join-Path $ProjectRoot 'database\schema.sql') -Raw -Encoding UTF8 |
-        & $mysql --default-character-set=utf8mb4 -h $dbHost -P $dbPort -u $migrationUser $dbName
-    if ($LASTEXITCODE -ne 0) { throw '执行 schema.sql 失败。' }
+    Invoke-SqlFile (Join-Path $ProjectRoot 'database\schema.sql')
+
+    $migrationsDir = Join-Path $ProjectRoot 'database\migrations'
+    if (Test-Path $migrationsDir) {
+        $migrationFiles = Get-ChildItem -Path $migrationsDir -Filter 'V*.sql' | Sort-Object Name
+        foreach ($file in $migrationFiles) {
+            Write-Host "===== 执行迁移 $($file.Name)（CREATE TABLE IF NOT EXISTS）=====" -ForegroundColor Cyan
+            Invoke-SqlFile $file.FullName
+        }
+    }
 
     Write-Host '===== 写入本地演示数据 seed.sql（INSERT ... WHERE NOT EXISTS）=====' -ForegroundColor Cyan
-    Get-Content (Join-Path $ProjectRoot 'database\seed.sql') -Raw -Encoding UTF8 |
-        & $mysql --default-character-set=utf8mb4 -h $dbHost -P $dbPort -u $migrationUser $dbName
-    if ($LASTEXITCODE -ne 0) { throw '执行 seed.sql 失败。' }
+    Invoke-SqlFile (Join-Path $ProjectRoot 'database\seed.sql')
 
     Write-Host '===== 当前数据库版本 =====' -ForegroundColor Cyan
     & $mysql --default-character-set=utf8mb4 -h $dbHost -P $dbPort -u $migrationUser $dbName -e "SELECT version, description, applied_at FROM schema_migrations ORDER BY version"
