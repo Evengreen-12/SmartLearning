@@ -50,6 +50,44 @@ public final class TeacherDtos {
                                     String streamUrl, String scheduledStart) {
     }
 
+    public record UpdateCourseRequest(String title, String summary, Long categoryId,
+                                      String difficulty) {
+    }
+
+    public record TeacherCourseDto(long id, String title, String description, String category,
+                                   Long categoryId, String level, String status, int studentCount,
+                                   String updatedAt) {
+    }
+
+    public record TeacherCourseListDto(List<TeacherCourseDto> items) {
+    }
+
+    public record UpdateChapterRequest(String title) {
+    }
+
+    public record UpdateLessonRequest(String title, Integer durationSeconds, String description) {
+    }
+
+    public record MoveRequest(String direction) {
+    }
+
+    public record TeacherMaterialDto(long id, String title, String fileType, long sizeBytes,
+                                     String fileUrl) {
+    }
+
+    public record TeacherLessonDto(long id, String title, int durationMinutes, String description,
+                                   List<TeacherMaterialDto> materials) {
+    }
+
+    public record TeacherChapterDto(long id, String title, List<TeacherLessonDto> lessons) {
+    }
+
+    public record TeacherCourseDetailDto(long id, String title, String description, String category,
+                                         Long categoryId, String level, String status,
+                                         int studentCount, String updatedAt,
+                                         List<TeacherChapterDto> chapters) {
+    }
+
     public record IdDto(long id) {
     }
 }

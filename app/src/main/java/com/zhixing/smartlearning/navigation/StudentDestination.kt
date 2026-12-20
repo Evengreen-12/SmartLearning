@@ -144,6 +144,12 @@ sealed class StudentDestination(val route: String) {
     /** 直播课堂 */
     data object StudyLive : StudentDestination("student/study/live")
 
+    /** 直播观看页：稳定 liveId */
+    data object LiveWatch : StudentDestination("student/live/{liveId}") {
+        fun createRoute(liveId: String): String =
+            "student/live/${Uri.encode(liveId)}"
+    }
+
     companion object {
         const val ARG_COURSE_ID = "courseId"
         const val ARG_LESSON_ID = "lessonId"
@@ -154,5 +160,6 @@ sealed class StudentDestination(val route: String) {
         const val ARG_POST_ID = "postId"
         const val ARG_EXAM_ID = "examId"
         const val ARG_ATTEMPT_ID = "attemptId"
+        const val ARG_LIVE_ID = "liveId"
     }
 }

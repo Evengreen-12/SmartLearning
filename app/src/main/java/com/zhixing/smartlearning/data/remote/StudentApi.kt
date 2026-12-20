@@ -1,5 +1,6 @@
 package com.zhixing.smartlearning.data.remote
 
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -7,6 +8,7 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 /**
  * 学生端业务 REST 接口，路径与 `BusinessApiServlet` 路由一一对应。
@@ -269,4 +271,9 @@ interface StudentApi {
         @Path("id") courseId: Long,
         @Query("period") period: String
     ): CourseAnalyticsDto
+
+    // ---------------- 课程资料下载 ----------------
+    @Streaming
+    @GET("api/v1/resources/{id}/download")
+    suspend fun downloadResource(@Path("id") resourceId: Long): ResponseBody
 }

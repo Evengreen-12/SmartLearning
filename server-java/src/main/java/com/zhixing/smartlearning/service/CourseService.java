@@ -241,8 +241,8 @@ public final class CourseService {
             LearningDao.ProgressRow progress = LearningDao.findProgress(connection, studentId,
                     lessonId);
             List<CourseDtos.MaterialDto> materials = new ArrayList<>();
-            for (CourseDtos.ResourceDto resource : CourseDao.listResources(connection,
-                    lesson.courseId(), studentId)) {
+            for (CourseDtos.ResourceDto resource : CourseDao.listLessonResources(connection,
+                    lessonId, studentId)) {
                 materials.add(new CourseDtos.MaterialDto(resource.id(), resource.title(),
                         resource.fileUrl(), resource.fileType(), resource.required(),
                         resource.completed()));

@@ -21,14 +21,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.zhixing.smartlearning.R
 import com.zhixing.smartlearning.navigation.TeacherDestination
-import com.zhixing.smartlearning.ui.components.FeaturePlaceholderScreen
-import com.zhixing.smartlearning.ui.components.LogoutPlaceholderScreen
-import com.zhixing.smartlearning.ui.components.ResourceDetailPlaceholder
 import com.zhixing.smartlearning.ui.components.ZhxBottomBar
 import com.zhixing.smartlearning.ui.components.ZhxBottomItem
 
 /**
- * 教师端独立导航图：4 个底部 tab + 各 tab 下的二级页面。
+ * 教师端独立导航图：工作台 / 课程 / 教学 / 我的 4 个底部 tab 及对应二级页面。
  * 由根导航在登录成功且角色为教师时进入。
  *
  * 注意：前端隐藏无权入口仅用于体验控制，教师管理相关的数据与操作
@@ -47,11 +44,30 @@ fun TeacherShell(onLogout: () -> Unit) {
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    // 课程管理详情是「课程」tab 下的页面，底部导航保持高亮「课程」
-    val selectedRoute = if (currentRoute == TeacherDestination.CourseManageDetail.route) {
-        TeacherDestination.Courses.route
-    } else {
-        currentRoute
+    val courseSubRoutes = setOf(
+        TeacherDestination.CourseManageDetail.route,
+        TeacherDestination.MaterialManage.route
+    )
+    val teachingSubRoutes = setOf(
+        TeacherDestination.QuestionBank.route,
+        TeacherDestination.ExamManage.route,
+        TeacherDestination.StudentProgress.route,
+        TeacherDestination.LiveManage.route,
+        TeacherDestination.LiveStart.route,
+        TeacherDestination.DiscussionManage.route
+    )
+    val selectedRoute = when {
+        currentRoute in courseSubRoutes -> TeacherDestination.Courses.route
+        currentRoute in teachingSubRoutes -> TeacherDestination.Teaching.route
+        else -> currentRoute
+    }
+
+    fun navigateToTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
 
     Scaffold(
@@ -59,14 +75,7 @@ fun TeacherShell(onLogout: () -> Unit) {
             ZhxBottomBar(
                 items = tabs,
                 selectedRoute = selectedRoute,
-                onItemClick = { item ->
-                    navController.navigate(item.route) {
-                        // 切换 tab 时保存 / 恢复各 tab 状态，且不堆叠返回栈
-                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
+                onItemClick = { item -> navigateToTab(item.route) }
             )
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -76,81 +85,134 @@ fun TeacherShell(onLogout: () -> Unit) {
             startDestination = TeacherDestination.Workbench.route,
             modifier = Modifier.padding(innerPadding)
         ) {
-            // 工作台：教学概览、课程 / 考试 / 直播快捷入口
+            // T01 工作台
             composable(TeacherDestination.Workbench.route) {
-                FeaturePlaceholderScreen(
-                    title = stringResource(R.string.teacher_tab_workbench),
-                    features = listOf(
-                        stringResource(R.string.teacher_workbench_overview),
-                        stringResource(R.string.teacher_workbench_quick)
-                    )
+                TeacherWorkbenchScreen(
+                    onOpenCourses = { navigateToTab(TeacherDestination.Courses.route) },
+                    onOpenStudents = { navController.navigate(TeacherDestination.StudentProgress.route) },
+                    onOpenExams = { navController.navigate(TeacherDestination.ExamManage.route) },
+                    onOpenLive = { navController.navigate(TeacherDestination.LiveManage.route) },
+                    onOpenDiscussions = { navController.navigate(TeacherDestination.DiscussionManage.route) },
+                    onOpenCourseManage = { courseId ->
+                        navController.navigate(TeacherDestination.CourseManageDetail.createRoute(courseId))
+                    },
+                    onCreateCourse = { navigateToTab(TeacherDestination.Courses.route) },
+                    onCreateExam = { navController.navigate(TeacherDestination.ExamManage.route) },
+                    onCreateLive = { navController.navigate(TeacherDestination.LiveManage.route) }
                 )
             }
 
-            // 课程：课程管理、创建课程、章节、资料管理
+            // T02 课程管理
             composable(TeacherDestination.Courses.route) {
-                FeaturePlaceholderScreen(
-                    title = stringResource(R.string.teacher_tab_courses),
-                    features = listOf(
-                        stringResource(R.string.teacher_courses_manage),
-                        stringResource(R.string.teacher_courses_create),
-                        stringResource(R.string.teacher_courses_chapters),
-                        stringResource(R.string.teacher_courses_materials)
-                    ),
-                    actionLabel = stringResource(R.string.action_view_sample_manage),
-                    onAction = {
-                        // 列表 -> 详情传稳定资源 ID（示例），禁止使用列表下标
-                        navController.navigate(
-                            TeacherDestination.CourseManageDetail.createRoute(DEMO_COURSE_ID)
-                        )
+                TeacherCoursesScreen(
+                    onOpenCourse = { courseId ->
+                        navController.navigate(TeacherDestination.CourseManageDetail.createRoute(courseId))
                     }
                 )
             }
 
-            // 教学：题库、考试、学生学习情况、讨论区、直播管理
-            composable(TeacherDestination.Teaching.route) {
-                FeaturePlaceholderScreen(
-                    title = stringResource(R.string.teacher_tab_teaching),
-                    features = listOf(
-                        stringResource(R.string.teacher_teaching_question_bank),
-                        stringResource(R.string.teacher_teaching_exam),
-                        stringResource(R.string.teacher_teaching_students),
-                        stringResource(R.string.teacher_teaching_discussion),
-                        stringResource(R.string.teacher_teaching_live)
-                    )
-                )
-            }
-
-            // 我的：教师中心、资料设置、退出登录
-            composable(TeacherDestination.Profile.route) {
-                LogoutPlaceholderScreen(
-                    title = stringResource(R.string.teacher_tab_profile),
-                    features = listOf(
-                        stringResource(R.string.teacher_profile_center),
-                        stringResource(R.string.teacher_profile_settings)
-                    ),
-                    onLogout = onLogout
-                )
-            }
-
-            // 课程管理详情：路径参数为稳定课程 ID
+            // T03 章节管理
             composable(
                 route = TeacherDestination.CourseManageDetail.route,
                 arguments = listOf(
                     navArgument(TeacherDestination.ARG_COURSE_ID) { type = NavType.StringType }
                 )
             ) { entry ->
-                ResourceDetailPlaceholder(
-                    title = stringResource(R.string.title_course_manage),
-                    resourceId = entry.arguments
-                        ?.getString(TeacherDestination.ARG_COURSE_ID)
-                        .orEmpty(),
+                val courseId = entry.arguments
+                    ?.getString(TeacherDestination.ARG_COURSE_ID)
+                    .orEmpty()
+                TeacherChapterScreen(
+                    courseId = courseId,
+                    onBack = { navController.popBackStack() },
+                    onOpenLessonMaterials = { cid, chapterId, lessonId ->
+                        navController.navigate(
+                            TeacherDestination.MaterialManage.createRoute(cid, chapterId, lessonId)
+                        )
+                    }
+                )
+            }
+
+            // T04 资料管理
+            composable(
+                route = TeacherDestination.MaterialManage.route,
+                arguments = listOf(
+                    navArgument(TeacherDestination.ARG_COURSE_ID) { type = NavType.StringType },
+                    navArgument(TeacherDestination.ARG_CHAPTER_ID) { type = NavType.StringType },
+                    navArgument(TeacherDestination.ARG_LESSON_ID) { type = NavType.StringType }
+                )
+            ) { entry ->
+                val courseId = entry.arguments?.getString(TeacherDestination.ARG_COURSE_ID).orEmpty()
+                val chapterId = entry.arguments?.getString(TeacherDestination.ARG_CHAPTER_ID).orEmpty()
+                val lessonId = entry.arguments?.getString(TeacherDestination.ARG_LESSON_ID).orEmpty()
+                TeacherMaterialScreen(
+                    courseId = courseId,
+                    chapterId = chapterId,
+                    lessonId = lessonId,
                     onBack = { navController.popBackStack() }
                 )
+            }
+
+            // 教学管理入口
+            composable(TeacherDestination.Teaching.route) {
+                TeacherTeachingScreen(
+                    onOpenQuestions = { navController.navigate(TeacherDestination.QuestionBank.route) },
+                    onOpenExams = { navController.navigate(TeacherDestination.ExamManage.route) },
+                    onOpenStudents = { navController.navigate(TeacherDestination.StudentProgress.route) },
+                    onOpenDiscussions = { navController.navigate(TeacherDestination.DiscussionManage.route) },
+                    onOpenLive = { navController.navigate(TeacherDestination.LiveManage.route) }
+                )
+            }
+
+            // T05 题库管理
+            composable(TeacherDestination.QuestionBank.route) {
+                TeacherQuestionBankScreen(onBack = { navController.popBackStack() })
+            }
+
+            // T06 考试管理
+            composable(TeacherDestination.ExamManage.route) {
+                TeacherExamManageScreen(onBack = { navController.popBackStack() })
+            }
+
+            // T07 学生学习情况
+            composable(TeacherDestination.StudentProgress.route) {
+                TeacherStudentsScreen(onBack = { navController.popBackStack() })
+            }
+
+            // T08 直播管理
+            composable(TeacherDestination.LiveManage.route) {
+                TeacherLiveManageScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenLiveStart = { liveId ->
+                        navController.navigate(TeacherDestination.LiveStart.createRoute(liveId))
+                    }
+                )
+            }
+
+            // 教师直播开播页
+            composable(
+                route = TeacherDestination.LiveStart.route,
+                arguments = listOf(
+                    navArgument(TeacherDestination.ARG_LIVE_ID) { type = NavType.StringType }
+                )
+            ) { entry ->
+                val liveId = entry.arguments
+                    ?.getString(TeacherDestination.ARG_LIVE_ID)
+                    .orEmpty()
+                TeacherLiveStartScreen(
+                    liveId = liveId,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            // T09 讨论管理
+            composable(TeacherDestination.DiscussionManage.route) {
+                TeacherDiscussionManageScreen(onBack = { navController.popBackStack() })
+            }
+
+            // T10 教师中心
+            composable(TeacherDestination.Profile.route) {
+                TeacherCenterScreen(onLogout = onLogout)
             }
         }
     }
 }
-
-/** 演示用的稳定课程 ID，后续由真实课程列表数据提供 */
-private const val DEMO_COURSE_ID = "course-2001"

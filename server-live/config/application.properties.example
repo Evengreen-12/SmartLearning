@@ -1,0 +1,22 @@
+# 知行课堂直播后端本地配置模板
+# 复制本文件为 server-live/config/application.properties 后填写真实值（已被 .gitignore 忽略）
+# 所有配置也可通过同名环境变量提供（DB_PASSWORD / JWT_SECRET_KEY / ZEGO_APP_ID / ZEGO_SERVER_SECRET）。
+
+# 数据库（复用认证后端的 smartlearning 库）
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=smartlearning
+DB_USER=smartlearning_app
+DB_PASSWORD=
+
+# JWT：与 server-java/config/application.properties 保持一致
+JWT_SECRET_KEY=
+JWT_ISSUER=smartlearning
+
+# ZEGO 控制台项目信息
+ZEGO_APP_ID=
+ZEGO_SERVER_SECRET=
+ZEGO_TOKEN_EFFECTIVE_SECONDS=3600
+
+# 服务端口
+SERVER_PORT=8081

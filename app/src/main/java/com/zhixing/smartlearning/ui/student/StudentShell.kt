@@ -67,6 +67,7 @@ import com.zhixing.smartlearning.ui.student.study.ExamListScreen
 import com.zhixing.smartlearning.ui.student.study.ExamResultScreen
 import com.zhixing.smartlearning.ui.student.study.ExamTakingScreen
 import com.zhixing.smartlearning.ui.student.study.LiveClassScreen
+import com.zhixing.smartlearning.ui.student.study.LiveWatchScreen
 import com.zhixing.smartlearning.ui.student.study.ScoreCenterScreen
 import com.zhixing.smartlearning.ui.student.study.StudyScreen
 import com.zhixing.smartlearning.ui.student.study.WrongAnswersScreen
@@ -380,7 +381,28 @@ fun StudentShell(onLogout: () -> Unit) {
 
             // 直播课堂
             composable(StudentDestination.StudyLive.route) {
-                LiveClassScreen(onBack = { navController.popBackStack() })
+                LiveClassScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenLive = { liveId ->
+                        navController.navigate(StudentDestination.LiveWatch.createRoute(liveId))
+                    }
+                )
+            }
+
+            // 直播观看
+            composable(
+                route = StudentDestination.LiveWatch.route,
+                arguments = listOf(
+                    navArgument(StudentDestination.ARG_LIVE_ID) { type = NavType.StringType }
+                )
+            ) { entry ->
+                val liveId = entry.arguments
+                    ?.getString(StudentDestination.ARG_LIVE_ID)
+                    .orEmpty()
+                LiveWatchScreen(
+                    liveId = liveId,
+                    onBack = { navController.popBackStack() }
+                )
             }
 
             // 我的：个人中心

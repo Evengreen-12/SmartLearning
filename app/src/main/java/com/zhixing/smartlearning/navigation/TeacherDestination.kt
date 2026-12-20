@@ -19,12 +19,44 @@ sealed class TeacherDestination(val route: String) {
     data object Teaching : TeacherDestination("teacher/teaching")
     data object Profile : TeacherDestination("teacher/profile")
 
-    /** 课程管理详情：路径参数为稳定课程 ID（{courseId}） */
+    /** 章节管理：路径参数为稳定课程 ID（{courseId}） */
     data object CourseManageDetail : TeacherDestination("teacher/course/{courseId}") {
         fun createRoute(courseId: String): String = "teacher/course/${Uri.encode(courseId)}"
     }
 
+    /** 资料管理：课程 + 章节 + 课时 */
+    data object MaterialManage : TeacherDestination(
+        "teacher/course/{courseId}/chapter/{chapterId}/lesson/{lessonId}/materials"
+    ) {
+        fun createRoute(courseId: String, chapterId: String, lessonId: String): String =
+            "teacher/course/${Uri.encode(courseId)}/chapter/${Uri.encode(chapterId)}/lesson/${Uri.encode(lessonId)}/materials"
+    }
+
+    /** 题库管理 */
+    data object QuestionBank : TeacherDestination("teacher/questions")
+
+    /** 考试管理 */
+    data object ExamManage : TeacherDestination("teacher/exams")
+
+    /** 学生学习情况 */
+    data object StudentProgress : TeacherDestination("teacher/students")
+
+    /** 直播管理 */
+    data object LiveManage : TeacherDestination("teacher/live")
+
+    /** 直播开播页：稳定 liveId */
+    data object LiveStart : TeacherDestination("teacher/live/{liveId}/start") {
+        fun createRoute(liveId: String): String =
+            "teacher/live/${Uri.encode(liveId)}/start"
+    }
+
+    /** 讨论管理 */
+    data object DiscussionManage : TeacherDestination("teacher/discussions")
+
     companion object {
         const val ARG_COURSE_ID = "courseId"
+        const val ARG_CHAPTER_ID = "chapterId"
+        const val ARG_LESSON_ID = "lessonId"
+        const val ARG_LIVE_ID = "liveId"
     }
 }

@@ -1,5 +1,6 @@
 package com.zhixing.smartlearning.service;
 
+import com.zhixing.smartlearning.config.AppConfig;
 import com.zhixing.smartlearning.dao.CourseDao;
 import com.zhixing.smartlearning.dao.DiscussionDao;
 import com.zhixing.smartlearning.dao.ExamDao;
@@ -13,6 +14,12 @@ import com.zhixing.smartlearning.exception.ApiException;
 import com.zhixing.smartlearning.model.User;
 import com.zhixing.smartlearning.util.TimeUtil;
 
+import javax.servlet.http.Part;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -21,7 +28,9 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 教师端最小业务能力：课程/章节/课时/资料/题库/考试/批阅/公告/直播。
@@ -49,6 +58,265 @@ public final class TeacherService {
         return Tx.inTransaction(connection -> {
             CourseDao.publishCourse(connection, courseId, teacherId);
             return new CourseDtos.MessageDto("课程已发布");
+        });
+    }
+
+    public static CourseDtos.MessageDto unpublishCourse(long courseId, long teacherId) {
+        return Tx.inTransaction(connection -> {
+            CourseDao.unpublishCourse(connection, courseId, teacherId);
+            return new CourseDtos.MessageDto("课程已下架");
+        });
+    }
+
+    public static List<TeacherDtos.TeacherCourseDto> listCourses(long teacherId) {
+        return Tx.query(connection -> {
+            List<TeacherDtos.TeacherCourseDto> result = new ArrayList<>();
+            for (CourseDao.TeacherCourseRow row : CourseDao.listCoursesByTeacher(connection,
+                    teacherId)) {
+                CourseDao.CourseRow course = row.course();
+                result.add(new TeacherDtos.TeacherCourseDto(
+                        course.id(),
+                        course.title(),
+                        course.summary(),
+                        course.categoryName() == null ? "" : course.categoryName(),
+                        course.categoryId(),
+                        course.difficulty() == null ? "" : course.difficulty(),
+                        course.status(),
+                        row.studentCount(),
+                        TimeUtil.toDateText(course.updatedAt())));
+            }
+            return result;
+        });
+    }
+
+    private static final Set<String> RESOURCE_FILE_TYPES =
+            Set.of("PDF", "DOC", "DOCX", "PPT", "PPTX", "MP4", "ZIP", "TXT", "PNG", "JPG");
+
+    /** 上传课程资料（真实文件落盘），返回资料 ID；file_url 记录为下载接口地址。 */
+    public static long uploadResource(long teacherId, long courseId, Long lessonId,
+                                      Part filePart, String title, Boolean required) {
+        if (filePart == null || filePart.getSize() <= 0) {
+            throw ApiException.validation("请选择要上传的资料文件");
+        }
+        AppConfig config = AppConfig.get();
+        long maxBytes = config.resourceMaxSizeMb() * 1024L * 1024L;
+        if (filePart.getSize() > maxBytes) {
+            throw ApiException.validation("文件大小超出上限（" + config.resourceMaxSizeMb() + " MB）");
+        }
+        String originalName = resolveUploadName(filePart);
+        String extension = extensionOf(originalName);
+        if (!RESOURCE_FILE_TYPES.contains(extension)) {
+            throw ApiException.validation("不支持的文件类型：" + (extension.isEmpty() ? "未知" : extension));
+        }
+        String displayTitle = title == null || title.isBlank() ? originalName : title.trim();
+        boolean isRequired = Boolean.TRUE.equals(required);
+        long resourceId = Tx.inTransaction(connection -> {
+            CourseDao.requireCourseOwner(connection, courseId, teacherId);
+            if (lessonId != null && !CourseDao.isLessonInCourse(connection, lessonId, courseId)) {
+                throw ApiException.validation("课时不属于该课程");
+            }
+            return CourseDao.insertResource(connection, courseId, lessonId, displayTitle,
+                    "pending", extension, filePart.getSize(), isRequired);
+        });
+        Path storageDir = config.resourceStorageDir();
+        Path target = storageDir.resolve(resourceId + "." + extension.toLowerCase(Locale.ROOT));
+        try {
+            Files.createDirectories(storageDir);
+            try (InputStream in = filePart.getInputStream()) {
+                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            String downloadUrl = "/api/v1/resources/" + resourceId + "/download";
+            Tx.inTransaction(connection -> {
+                CourseDao.updateResourceFileUrl(connection, resourceId, downloadUrl);
+                return null;
+            });
+            return resourceId;
+        } catch (IOException e) {
+            try {
+                Files.deleteIfExists(target);
+            } catch (IOException ignored) {
+                // 清理失败不覆盖原始错误
+            }
+            Tx.inTransaction(connection -> {
+                connection.createStatement().executeUpdate(
+                        "DELETE FROM course_resources WHERE id = " + resourceId);
+                return null;
+            });
+            throw ApiException.internal();
+        }
+    }
+
+    private static String resolveUploadName(Part filePart) {
+        String name = filePart.getSubmittedFileName();
+        if (name == null || name.isBlank()) {
+            return "资料文件";
+        }
+        int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        name = slash >= 0 ? name.substring(slash + 1) : name;
+        return name.trim().isEmpty() ? "资料文件" : name.trim();
+    }
+
+    private static String extensionOf(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        if (dot < 0 || dot == fileName.length() - 1) {
+            return "";
+        }
+        return fileName.substring(dot + 1).trim().toUpperCase(Locale.ROOT);
+    }
+
+    public static CourseDtos.MessageDto updateCourse(long courseId, long teacherId,
+                                                     TeacherDtos.UpdateCourseRequest request) {
+        if (request == null || request.title() == null || request.title().isBlank()) {
+            throw ApiException.validation("课程标题不能为空");
+        }
+        if (request.summary() == null || request.summary().isBlank()) {
+            throw ApiException.validation("课程简介不能为空");
+        }
+        return Tx.inTransaction(connection -> {
+            CourseDao.updateCourse(connection, courseId, teacherId, request.title().trim(),
+                    request.summary().trim(), request.categoryId(), request.difficulty());
+            return new CourseDtos.MessageDto("课程已更新");
+        });
+    }
+
+    public static TeacherDtos.TeacherCourseDetailDto getCourseDetail(long teacherId,
+                                                                     long courseId) {
+        return Tx.query(connection -> {
+            CourseDao.requireCourseOwner(connection, courseId, teacherId);
+            CourseDao.CourseRow course = CourseDao.findCourseAnyStatus(connection, courseId);
+            if (course == null) {
+                throw ApiException.notFound();
+            }
+            Map<Long, List<TeacherDtos.TeacherMaterialDto>> materialsByLesson = new LinkedHashMap<>();
+            for (CourseDao.TeacherResourceRow resource : CourseDao.listTeacherResources(connection,
+                    courseId)) {
+                if (resource.lessonId() == null) {
+                    continue;
+                }
+                materialsByLesson
+                        .computeIfAbsent(resource.lessonId(), key -> new ArrayList<>())
+                        .add(new TeacherDtos.TeacherMaterialDto(resource.id(), resource.title(),
+                                resource.fileType(), resource.sizeBytes(), resource.fileUrl()));
+            }
+            Map<Long, List<TeacherDtos.TeacherLessonDto>> lessonsByChapter = new LinkedHashMap<>();
+            for (CourseDao.TeacherLessonRow lesson : CourseDao.listTeacherLessons(connection,
+                    courseId)) {
+                lessonsByChapter
+                        .computeIfAbsent(lesson.chapterId(), key -> new ArrayList<>())
+                        .add(new TeacherDtos.TeacherLessonDto(lesson.id(), lesson.title(),
+                                Math.round(lesson.durationSeconds() / 60f),
+                                lesson.description() == null ? "" : lesson.description(),
+                                materialsByLesson.getOrDefault(lesson.id(), List.of())));
+            }
+            List<TeacherDtos.TeacherChapterDto> chapters = new ArrayList<>();
+            for (CourseDao.TeacherChapterRow chapter : CourseDao.listTeacherChapters(connection,
+                    courseId)) {
+                chapters.add(new TeacherDtos.TeacherChapterDto(chapter.id(), chapter.title(),
+                        lessonsByChapter.getOrDefault(chapter.id(), List.of())));
+            }
+            return new TeacherDtos.TeacherCourseDetailDto(
+                    course.id(),
+                    course.title(),
+                    course.summary(),
+                    course.categoryName() == null ? "" : course.categoryName(),
+                    course.categoryId(),
+                    course.difficulty() == null ? "" : course.difficulty(),
+                    course.status(),
+                    CourseDao.countCourseEnrollments(connection, courseId),
+                    TimeUtil.toDateText(course.updatedAt()),
+                    chapters);
+        });
+    }
+
+    public static CourseDtos.MessageDto updateChapter(long chapterId, long teacherId,
+                                                      TeacherDtos.UpdateChapterRequest request) {
+        if (request == null || request.title() == null || request.title().isBlank()) {
+            throw ApiException.validation("章节标题不能为空");
+        }
+        return Tx.inTransaction(connection -> {
+            CourseDao.ChapterRow chapter = CourseDao.findChapter(connection, chapterId);
+            if (chapter == null) {
+                throw ApiException.notFound();
+            }
+            CourseDao.requireCourseOwner(connection, chapter.courseId(), teacherId);
+            CourseDao.updateChapterTitle(connection, chapterId, request.title().trim());
+            return new CourseDtos.MessageDto("章节已更新");
+        });
+    }
+
+    public static CourseDtos.MessageDto deleteChapter(long chapterId, long teacherId) {
+        return Tx.inTransaction(connection -> {
+            CourseDao.ChapterRow chapter = CourseDao.findChapter(connection, chapterId);
+            if (chapter == null) {
+                throw ApiException.notFound();
+            }
+            CourseDao.requireCourseOwner(connection, chapter.courseId(), teacherId);
+            CourseDao.deleteChapter(connection, chapterId);
+            return new CourseDtos.MessageDto("章节已删除");
+        });
+    }
+
+    public static CourseDtos.MessageDto moveChapter(long chapterId, long teacherId,
+                                                    TeacherDtos.MoveRequest request) {
+        String direction = request == null ? null : request.direction();
+        return Tx.inTransaction(connection -> {
+            CourseDao.ChapterRow chapter = CourseDao.findChapter(connection, chapterId);
+            if (chapter == null) {
+                throw ApiException.notFound();
+            }
+            CourseDao.requireCourseOwner(connection, chapter.courseId(), teacherId);
+            CourseDao.moveChapter(connection, chapter.courseId(), chapterId, direction);
+            return new CourseDtos.MessageDto("章节已移动");
+        });
+    }
+
+    public static CourseDtos.MessageDto updateLesson(long lessonId, long teacherId,
+                                                     TeacherDtos.UpdateLessonRequest request) {
+        if (request == null || request.title() == null || request.title().isBlank()) {
+            throw ApiException.validation("课时名称不能为空");
+        }
+        if (request.durationSeconds() != null && request.durationSeconds() < 0) {
+            throw ApiException.validation("课时时长不合法");
+        }
+        return Tx.inTransaction(connection -> {
+            CourseDao.LessonRow lesson = CourseDao.findLesson(connection, lessonId);
+            if (lesson == null) {
+                throw ApiException.notFound();
+            }
+            CourseDao.requireCourseOwner(connection, lesson.courseId(), teacherId);
+            int duration = request.durationSeconds() == null ? lesson.durationSeconds()
+                    : request.durationSeconds();
+            String description = request.description() == null ? lesson.description()
+                    : request.description();
+            CourseDao.updateLesson(connection, lessonId, request.title().trim(), duration,
+                    description);
+            return new CourseDtos.MessageDto("课时已更新");
+        });
+    }
+
+    public static CourseDtos.MessageDto deleteLesson(long lessonId, long teacherId) {
+        return Tx.inTransaction(connection -> {
+            CourseDao.LessonRow lesson = CourseDao.findLesson(connection, lessonId);
+            if (lesson == null) {
+                throw ApiException.notFound();
+            }
+            CourseDao.requireCourseOwner(connection, lesson.courseId(), teacherId);
+            CourseDao.deleteLesson(connection, lessonId);
+            return new CourseDtos.MessageDto("课时已删除");
+        });
+    }
+
+    public static CourseDtos.MessageDto moveLesson(long lessonId, long teacherId,
+                                                   TeacherDtos.MoveRequest request) {
+        String direction = request == null ? null : request.direction();
+        return Tx.inTransaction(connection -> {
+            CourseDao.LessonRow lesson = CourseDao.findLesson(connection, lessonId);
+            if (lesson == null) {
+                throw ApiException.notFound();
+            }
+            CourseDao.requireCourseOwner(connection, lesson.courseId(), teacherId);
+            CourseDao.moveLesson(connection, lesson.chapterId(), lessonId, direction);
+            return new CourseDtos.MessageDto("课时已移动");
         });
     }
 

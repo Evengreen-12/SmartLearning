@@ -29,8 +29,33 @@ public final class CourseDao {
                             String objectives, String difficulty, String targetAudience,
                             String status, String teacherName, String categoryName, Long categoryId,
                             int popularity, LocalDateTime publishedAt,
-                            String courseType, java.math.BigDecimal price, String coverImg) {
+                            String courseType, java.math.BigDecimal price, String coverImg,
+                            LocalDateTime updatedAt) {
     }
+
+    /** 教师课程管理行：课程 + 已选课学生数。 */
+    public record TeacherCourseRow(CourseRow course, int studentCount) {
+    }
+
+    /** 教师端章节 / 课时 / 资料行。 */
+    public record TeacherChapterRow(long id, long courseId, String title, int sortOrder) {
+    }
+
+    public record TeacherLessonRow(long id, long courseId, long chapterId, String title,
+                                   String videoUrl, int durationSeconds, String description,
+                                   int sortOrder) {
+    }
+
+    public record TeacherResourceRow(long id, long courseId, Long lessonId, String title,
+                                     String fileUrl, String fileType, long sizeBytes) {
+    }
+
+    private static final String COURSE_COLUMNS_BASE =
+            "c.id, c.teacher_id, c.title, c.cover_url, c.summary, c.objectives, c.difficulty, "
+                    + "c.target_audience, c.status, u.display_name AS teacher_name, "
+                    + "cc.name AS category_name, c.category_id, c.popularity, c.published_at, "
+                    + "c.course_type, c.price, COALESCE(c.cover_img, c.cover_url) AS cover_img, "
+                    + "c.updated_at ";
 
     public record LessonRow(long id, long courseId, long chapterId, String title, String videoUrl,
                             int durationSeconds, String description, String courseTitle,
@@ -41,10 +66,7 @@ public final class CourseDao {
     }
 
     private static final String COURSE_COLUMNS =
-            "c.id, c.teacher_id, c.title, c.cover_url, c.summary, c.objectives, c.difficulty, "
-                    + "c.target_audience, c.status, u.display_name AS teacher_name, "
-                    + "cc.name AS category_name, c.category_id, c.popularity, c.published_at, "
-                    + "c.course_type, c.price, COALESCE(c.cover_img, c.cover_url) AS cover_img "
+            COURSE_COLUMNS_BASE
                     + "FROM courses c JOIN users u ON u.id = c.teacher_id "
                     + "LEFT JOIN course_categories cc ON cc.id = c.category_id ";
 
@@ -66,7 +88,8 @@ public final class CourseDao {
                 rs.getObject("published_at", LocalDateTime.class),
                 rs.getString("course_type"),
                 rs.getBigDecimal("price"),
-                rs.getString("cover_img"));
+                rs.getString("cover_img"),
+                rs.getObject("updated_at", LocalDateTime.class));
     }
 
     // ------------------------------------------------------------------
@@ -198,6 +221,18 @@ public final class CourseDao {
         }
     }
 
+    public static boolean isCourseOwner(Connection connection, long courseId, long teacherId)
+            throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT 1 FROM courses WHERE id = ? AND teacher_id = ?")) {
+            ps.setLong(1, courseId);
+            ps.setLong(2, teacherId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     /** 幂等订阅：唯一约束保证不产生重复记录，返回是否本次新增。 */
     public static boolean enroll(Connection connection, long courseId, long studentId)
             throws SQLException {
@@ -293,6 +328,32 @@ public final class CourseDao {
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setLong(1, studentId);
             ps.setLong(2, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(new CourseDtos.ResourceDto(
+                            rs.getLong("id"), rs.getString("title"), rs.getString("file_url"),
+                            rs.getString("file_type"), rs.getBoolean("required"),
+                            rs.getInt("completed") == 1, rs.getBoolean("withdrawn")));
+                }
+            }
+        }
+        return result;
+    }
+
+    /** 课时详情用：只返回挂在该课时下的资料。 */
+    public static List<CourseDtos.ResourceDto> listLessonResources(Connection connection,
+                                                                   long lessonId,
+                                                                   long studentId)
+            throws SQLException {
+        String sql = "SELECT r.id, r.title, r.file_url, r.file_type, r.required, r.withdrawn, "
+                + "CASE WHEN rc.id IS NULL THEN 0 ELSE 1 END AS completed "
+                + "FROM course_resources r "
+                + "LEFT JOIN resource_completion rc ON rc.resource_id = r.id AND rc.student_id = ? "
+                + "WHERE r.lesson_id = ? AND r.withdrawn = FALSE ORDER BY r.required DESC, r.id";
+        List<CourseDtos.ResourceDto> result = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, studentId);
+            ps.setLong(2, lessonId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     result.add(new CourseDtos.ResourceDto(
@@ -478,6 +539,300 @@ public final class CourseDao {
                 throw com.zhixing.smartlearning.exception.ApiException.notCourseOwner();
             }
         }
+    }
+
+    public static void unpublishCourse(Connection connection, long courseId, long teacherId)
+            throws SQLException {
+        String sql = "UPDATE courses SET status = 'archived', updated_at = ? "
+                + "WHERE id = ? AND teacher_id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setObject(1, TimeUtil.utcNow());
+            ps.setLong(2, courseId);
+            ps.setLong(3, teacherId);
+            if (ps.executeUpdate() == 0) {
+                throw com.zhixing.smartlearning.exception.ApiException.notCourseOwner();
+            }
+        }
+    }
+
+    public static void updateCourse(Connection connection, long courseId, long teacherId,
+                                    String title, String summary, Long categoryId,
+                                    String difficulty) throws SQLException {
+        String sql = "UPDATE courses SET title = ?, summary = ?, category_id = ?, difficulty = ?, "
+                + "updated_at = ? WHERE id = ? AND teacher_id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, title);
+            ps.setString(2, summary);
+            if (categoryId == null) {
+                ps.setNull(3, java.sql.Types.BIGINT);
+            } else {
+                ps.setLong(3, categoryId);
+            }
+            ps.setString(4, difficulty);
+            ps.setObject(5, TimeUtil.utcNow());
+            ps.setLong(6, courseId);
+            ps.setLong(7, teacherId);
+            if (ps.executeUpdate() == 0) {
+                throw com.zhixing.smartlearning.exception.ApiException.notCourseOwner();
+            }
+        }
+    }
+
+    public static List<TeacherCourseRow> listCoursesByTeacher(Connection connection, long teacherId)
+            throws SQLException {
+        String sql = "SELECT " + COURSE_COLUMNS_BASE
+                + ", (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id) "
+                + "AS student_count "
+                + "FROM courses c JOIN users u ON u.id = c.teacher_id "
+                + "LEFT JOIN course_categories cc ON cc.id = c.category_id "
+                + "WHERE c.teacher_id = ? ORDER BY c.updated_at DESC, c.id DESC";
+        List<TeacherCourseRow> result = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, teacherId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(new TeacherCourseRow(mapCourse(rs), rs.getInt("student_count")));
+                }
+            }
+        }
+        return result;
+    }
+
+    public static Long findCategoryIdByName(Connection connection, String name) throws SQLException {
+        if (name == null || name.isBlank()) {
+            return null;
+        }
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT id FROM course_categories WHERE name = ?")) {
+            ps.setString(1, name.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
+    }
+
+    public static int countCourseEnrollments(Connection connection, long courseId)
+            throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT COUNT(*) FROM course_enrollments WHERE course_id = ?")) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 教师端章节 / 课时 / 资料
+    // ------------------------------------------------------------------
+    public static List<TeacherChapterRow> listTeacherChapters(Connection connection, long courseId)
+            throws SQLException {
+        String sql = "SELECT id, course_id, title, sort_order FROM course_chapters "
+                + "WHERE course_id = ? ORDER BY sort_order, id";
+        List<TeacherChapterRow> result = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(new TeacherChapterRow(rs.getLong("id"), rs.getLong("course_id"),
+                            rs.getString("title"), rs.getInt("sort_order")));
+                }
+            }
+        }
+        return result;
+    }
+
+    public static List<TeacherLessonRow> listTeacherLessons(Connection connection, long courseId)
+            throws SQLException {
+        String sql = "SELECT id, course_id, chapter_id, title, video_url, duration_seconds, "
+                + "description, sort_order FROM course_lessons "
+                + "WHERE course_id = ? ORDER BY chapter_id, sort_order, id";
+        List<TeacherLessonRow> result = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(new TeacherLessonRow(rs.getLong("id"), rs.getLong("course_id"),
+                            rs.getLong("chapter_id"), rs.getString("title"),
+                            rs.getString("video_url"), rs.getInt("duration_seconds"),
+                            rs.getString("description"), rs.getInt("sort_order")));
+                }
+            }
+        }
+        return result;
+    }
+
+    public static List<TeacherResourceRow> listTeacherResources(Connection connection,
+                                                                long courseId)
+            throws SQLException {
+        String sql = "SELECT id, course_id, lesson_id, title, file_url, file_type, size_bytes "
+                + "FROM course_resources WHERE course_id = ? AND withdrawn = FALSE ORDER BY id";
+        List<TeacherResourceRow> result = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long lessonId = rs.getLong("lesson_id");
+                    Long lesson = rs.wasNull() ? null : lessonId;
+                    result.add(new TeacherResourceRow(rs.getLong("id"), rs.getLong("course_id"),
+                            lesson, rs.getString("title"), rs.getString("file_url"),
+                            rs.getString("file_type"), rs.getLong("size_bytes")));
+                }
+            }
+        }
+        return result;
+    }
+
+    /** 资料文件下载所需行数据。 */
+    public record ResourceFileRow(long id, long courseId, Long lessonId, String title,
+                                  String fileUrl, String fileType, long sizeBytes,
+                                  boolean withdrawn) {
+    }
+
+    public static ResourceFileRow findResourceFile(Connection connection, long resourceId)
+            throws SQLException {
+        String sql = "SELECT id, course_id, lesson_id, title, file_url, file_type, size_bytes, "
+                + "withdrawn FROM course_resources WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, resourceId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                long lessonId = rs.getLong("lesson_id");
+                Long lesson = rs.wasNull() ? null : lessonId;
+                return new ResourceFileRow(rs.getLong("id"), rs.getLong("course_id"), lesson,
+                        rs.getString("title"), rs.getString("file_url"), rs.getString("file_type"),
+                        rs.getLong("size_bytes"), rs.getBoolean("withdrawn"));
+            }
+        }
+    }
+
+    public static void updateResourceFileUrl(Connection connection, long resourceId,
+                                             String fileUrl) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "UPDATE course_resources SET file_url = ?, updated_at = ? WHERE id = ?")) {
+            ps.setString(1, fileUrl);
+            ps.setObject(2, TimeUtil.utcNow());
+            ps.setLong(3, resourceId);
+            ps.executeUpdate();
+        }
+    }
+
+    public static void updateChapterTitle(Connection connection, long chapterId, String title)
+            throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "UPDATE course_chapters SET title = ?, updated_at = ? WHERE id = ?")) {
+            ps.setString(1, title);
+            ps.setObject(2, TimeUtil.utcNow());
+            ps.setLong(3, chapterId);
+            ps.executeUpdate();
+        }
+    }
+
+    public static void deleteChapter(Connection connection, long chapterId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "DELETE r FROM course_resources r JOIN course_lessons l ON r.lesson_id = l.id "
+                        + "WHERE l.chapter_id = ?")) {
+            ps.setLong(1, chapterId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = connection.prepareStatement(
+                "DELETE FROM course_chapters WHERE id = ?")) {
+            ps.setLong(1, chapterId);
+            ps.executeUpdate();
+        }
+    }
+
+    public static void updateLesson(Connection connection, long lessonId, String title,
+                                    int durationSeconds, String description) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "UPDATE course_lessons SET title = ?, duration_seconds = ?, description = ?, "
+                        + "updated_at = ? WHERE id = ?")) {
+            ps.setString(1, title);
+            ps.setInt(2, durationSeconds);
+            ps.setString(3, description);
+            ps.setObject(4, TimeUtil.utcNow());
+            ps.setLong(5, lessonId);
+            ps.executeUpdate();
+        }
+    }
+
+    public static void deleteLesson(Connection connection, long lessonId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "DELETE FROM course_resources WHERE lesson_id = ?")) {
+            ps.setLong(1, lessonId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = connection.prepareStatement(
+                "DELETE FROM course_lessons WHERE id = ?")) {
+            ps.setLong(1, lessonId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** 章节 / 课时与相邻项交换 sort_order（scopeColumn 在章节为 course_id，在课时为 chapter_id）。 */
+    private static void swapSortOrder(Connection connection, String table, String scopeColumn,
+                                      long scopeId, long itemId, String direction)
+            throws SQLException {
+        boolean up = "up".equalsIgnoreCase(direction);
+        if (!up && !"down".equalsIgnoreCase(direction)) {
+            throw com.zhixing.smartlearning.exception.ApiException.validation("移动方向不合法");
+        }
+        long currentSort;
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT sort_order FROM " + table + " WHERE id = ?")) {
+            ps.setLong(1, itemId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw com.zhixing.smartlearning.exception.ApiException.notFound();
+                }
+                currentSort = rs.getLong(1);
+            }
+        }
+        String neighborSql = "SELECT id, sort_order FROM " + table + " WHERE " + scopeColumn
+                + " = ? AND sort_order " + (up ? "< ? ORDER BY sort_order DESC, id DESC"
+                : "> ? ORDER BY sort_order ASC, id ASC") + " LIMIT 1";
+        long neighborId;
+        long neighborSort;
+        try (PreparedStatement ps = connection.prepareStatement(neighborSql)) {
+            ps.setLong(1, scopeId);
+            ps.setLong(2, currentSort);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return;
+                }
+                neighborId = rs.getLong(1);
+                neighborSort = rs.getLong(2);
+            }
+        }
+        String setSort = "UPDATE " + table + " SET sort_order = ? WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(setSort)) {
+            ps.setLong(1, -(1000000L + itemId));
+            ps.setLong(2, itemId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = connection.prepareStatement(setSort)) {
+            ps.setLong(1, currentSort);
+            ps.setLong(2, neighborId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = connection.prepareStatement(setSort)) {
+            ps.setLong(1, neighborSort);
+            ps.setLong(2, itemId);
+            ps.executeUpdate();
+        }
+    }
+
+    public static void moveChapter(Connection connection, long courseId, long chapterId,
+                                   String direction) throws SQLException {
+        swapSortOrder(connection, "course_chapters", "course_id", courseId, chapterId, direction);
+    }
+
+    public static void moveLesson(Connection connection, long chapterId, long lessonId,
+                                  String direction) throws SQLException {
+        swapSortOrder(connection, "course_lessons", "chapter_id", chapterId, lessonId, direction);
     }
 
     public static long insertChapter(Connection connection, long courseId, long teacherId,

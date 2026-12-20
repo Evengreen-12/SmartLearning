@@ -75,6 +75,8 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.zhixing.smartlearning.R
 import com.zhixing.smartlearning.data.auth.AuthServiceLocator
+import com.zhixing.smartlearning.data.live.LiveRepository
+import com.zhixing.smartlearning.data.live.LiveRoomDto
 import com.zhixing.smartlearning.data.repository.StudyRepository
 import com.zhixing.smartlearning.data.model.ExamAttempt
 import com.zhixing.smartlearning.data.model.ExamInfo
@@ -1235,21 +1237,21 @@ private fun WrongQuestionCard(question: WrongQuestion) {
     }
 }
 
-/** 直播课堂：直播列表与状态（播放功能后续接入）。 */
+/** 直播课堂：从直播后端获取已订阅课程的直播间列表，点击进入直播观看页。 */
 @Composable
 fun LiveClassScreen(
     onBack: () -> Unit,
+    onOpenLive: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    var pageState by remember { mutableStateOf<PageState<List<LiveSession>>>(PageState.Loading) }
-    var showDialog by remember { mutableStateOf(false) }
+    var pageState by remember { mutableStateOf<PageState<List<LiveRoomDto>>>(PageState.Loading) }
 
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val sessions = StudyRepository.getLiveSessions()
-            pageState = if (sessions.isEmpty()) PageState.Empty else PageState.Success(sessions)
+            val rooms = LiveRepository.getRooms().getOrThrow()
+            pageState = if (rooms.isEmpty()) PageState.Empty else PageState.Success(rooms)
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
         }
@@ -1263,26 +1265,27 @@ fun LiveClassScreen(
             state = pageState,
             modifier = Modifier.fillMaxSize(),
             onRetry = { scope.launch { load() } }
-        ) { sessions ->
+        ) { rooms ->
             LazyColumn(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(sessions, key = { it.id }) { session ->
-                    val statusText = when (session.status) {
-                        LiveStatus.LIVE -> stringResource(R.string.study_live_status_live)
-                        LiveStatus.UPCOMING -> stringResource(R.string.study_live_status_upcoming)
-                        LiveStatus.ENDED -> stringResource(R.string.study_live_status_ended)
+                items(rooms, key = { it.roomId }) { room ->
+                    val statusText = when (room.status) {
+                        0 -> "未开播"
+                        1 -> "直播中"
+                        2 -> "已结束"
+                        else -> "未知"
                     }
-                    val statusColor = when (session.status) {
-                        LiveStatus.LIVE -> MaterialTheme.colorScheme.error
-                        LiveStatus.UPCOMING -> MaterialTheme.colorScheme.primary
-                        LiveStatus.ENDED -> MaterialTheme.colorScheme.onSurfaceVariant
+                    val statusColor = when (room.status) {
+                        1 -> MaterialTheme.colorScheme.error
+                        0 -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { showDialog = true },
+                            .clickable { onOpenLive(room.roomId) },
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -1290,7 +1293,7 @@ fun LiveClassScreen(
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = session.title,
+                                    text = room.title,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onBackground,
@@ -1306,35 +1309,23 @@ fun LiveClassScreen(
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = session.courseTitle,
+                                text = room.courseTitle ?: room.courseId,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = stringResource(R.string.study_live_teacher, session.teacher) +
-                                    " · " + stringResource(R.string.study_live_start_time, session.startTime),
+                                text = "直播间：${room.roomId}" +
+                                    (room.startTime?.let { " · 开播时间：$it" } ?: ""),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
         }
-    }
-
-    if (showDialog) {
-        AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = { Text(text = stringResource(R.string.study_live_dialog_title)) },
-            text = { Text(text = stringResource(R.string.study_live_dialog_message)) },
-            confirmButton = {
-                TextButton(onClick = { showDialog = false }) {
-                    Text(text = stringResource(R.string.action_confirm))
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.surface
-        )
     }
 }

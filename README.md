@@ -125,10 +125,12 @@ copy config\application.example.properties config\application.properties
 - 可重复执行，适合首次部署和后续升级表结构；
 - 会写入两个公开的本地演示账号：
 
-| 角色 | 账号 | 密码 |
-| --- | --- | --- |
+| 角色 | 账号             | 密码 |
+| --- |----------------| --- |
 | 学生 | `demo_student` | `Student123456` |
 | 教师 | `demo_teacher` | `Teacher123456` |
+| 学生 | `student1`     | `Student123456` |
+| 教师 | `teacher1`     | `Teacher123456` |
 
 演示账号仅用于本地开发/答辩演示，与真实注册账号互不影响。
 

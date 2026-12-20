@@ -328,6 +328,25 @@ public final class AppConfig {
         return getInt("VIDEO_MAX_SIZE_MB", 200);
     }
 
+    /** 课程资料（课件 PDF / DOC 等）存储根目录；未配置时使用 {catalina.base}/resources。 */
+    public java.nio.file.Path resourceStorageDir() {
+        String configured = get("RESOURCE_STORAGE_DIR", "").trim();
+        if (!configured.isEmpty()) {
+            return java.nio.file.Path.of(configured);
+        }
+        String catalinaBase = System.getProperty("catalina.base");
+        if (catalinaBase != null && !catalinaBase.isBlank()) {
+            return java.nio.file.Path.of(catalinaBase, "resources");
+        }
+        return java.nio.file.Path.of(System.getProperty("user.home"),
+                "smartlearning", "resources");
+    }
+
+    /** 单个课程资料大小上限（MB），默认 100。 */
+    public int resourceMaxSizeMb() {
+        return getInt("RESOURCE_MAX_SIZE_MB", 100);
+    }
+
     /**
      * 授权视频导入源主机白名单（逗号分隔）。
      * 为空时链接导入功能整体禁用——这是防滥用边界：只允许从授权资源站导入，绝非通用爬虫。

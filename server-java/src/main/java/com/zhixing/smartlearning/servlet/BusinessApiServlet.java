@@ -348,21 +348,52 @@ public class BusinessApiServlet extends BaseJsonServlet {
                 CommerceService.recommendFeed(ctx.userId()));
 
         // ---------------- 教师端最小能力 ----------------
+        get("/api/v1/teacher/courses", ctx -> {
+            ctx.requireTeacher();
+            return new TeacherDtos.TeacherCourseListDto(TeacherService.listCourses(ctx.userId()));
+        });
+        get("/api/v1/teacher/courses/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.getCourseDetail(ctx.userId(), ctx.pathLong("id"));
+        });
         post("/api/v1/teacher/courses", ctx -> {
             ctx.requireTeacher();
             long id = TeacherService.createCourse(ctx.auth.user(),
                     ctx.body(TeacherDtos.CreateCourseRequest.class));
             return new TeacherDtos.IdDto(id);
         });
+        put("/api/v1/teacher/courses/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.updateCourse(ctx.pathLong("id"), ctx.userId(),
+                    ctx.body(TeacherDtos.UpdateCourseRequest.class));
+        });
         post("/api/v1/teacher/courses/{id}/publish", ctx -> {
             ctx.requireTeacher();
             return TeacherService.publishCourse(ctx.pathLong("id"), ctx.userId());
+        });
+        post("/api/v1/teacher/courses/{id}/unpublish", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.unpublishCourse(ctx.pathLong("id"), ctx.userId());
         });
         post("/api/v1/teacher/courses/{id}/chapters", ctx -> {
             ctx.requireTeacher();
             long id = TeacherService.createChapter(ctx.pathLong("id"), ctx.userId(),
                     ctx.body(TeacherDtos.CreateChapterRequest.class));
             return new TeacherDtos.IdDto(id);
+        });
+        put("/api/v1/teacher/chapters/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.updateChapter(ctx.pathLong("id"), ctx.userId(),
+                    ctx.body(TeacherDtos.UpdateChapterRequest.class));
+        });
+        delete("/api/v1/teacher/chapters/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.deleteChapter(ctx.pathLong("id"), ctx.userId());
+        });
+        post("/api/v1/teacher/chapters/{id}/move", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.moveChapter(ctx.pathLong("id"), ctx.userId(),
+                    ctx.body(TeacherDtos.MoveRequest.class));
         });
         post("/api/v1/teacher/chapters/{id}/lessons", ctx -> {
             ctx.requireTeacher();
@@ -373,10 +404,37 @@ public class BusinessApiServlet extends BaseJsonServlet {
                     body.description(), body.sortOrder());
             return new TeacherDtos.IdDto(TeacherService.createLesson(ctx.userId(), withChapter));
         });
+        put("/api/v1/teacher/lessons/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.updateLesson(ctx.pathLong("id"), ctx.userId(),
+                    ctx.body(TeacherDtos.UpdateLessonRequest.class));
+        });
+        delete("/api/v1/teacher/lessons/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.deleteLesson(ctx.pathLong("id"), ctx.userId());
+        });
+        post("/api/v1/teacher/lessons/{id}/move", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.moveLesson(ctx.pathLong("id"), ctx.userId(),
+                    ctx.body(TeacherDtos.MoveRequest.class));
+        });
         post("/api/v1/teacher/resources", ctx -> {
             ctx.requireTeacher();
             return new TeacherDtos.IdDto(TeacherService.createResource(ctx.userId(),
                     ctx.body(TeacherDtos.CreateResourceRequest.class)));
+        });
+        post("/api/v1/teacher/resources/upload", ctx -> {
+            ctx.requireTeacher();
+            Long courseId = ctx.optionalLongParameter("course_id");
+            if (courseId == null) {
+                throw ApiException.validation("缺少 course_id");
+            }
+            Long lessonId = ctx.optionalLongParameter("lesson_id");
+            String title = ctx.param("title");
+            String required = ctx.param("required");
+            boolean isRequired = "true".equalsIgnoreCase(required) || "1".equals(required);
+            return new TeacherDtos.IdDto(TeacherService.uploadResource(ctx.userId(), courseId,
+                    lessonId, ctx.part("file"), title, isRequired));
         });
         post("/api/v1/teacher/questions", ctx -> {
             ctx.requireTeacher();

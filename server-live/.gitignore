@@ -1,0 +1,6 @@
+target/
+config/application.properties
+config/local.env
+*.log
+.idea/
+*.iml

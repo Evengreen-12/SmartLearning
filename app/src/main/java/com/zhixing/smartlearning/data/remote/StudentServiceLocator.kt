@@ -15,8 +15,14 @@ object StudentServiceLocator {
     @Volatile
     private var apiImpl: StudentApi? = null
 
+    @Volatile
+    private var teacherApiImpl: TeacherApi? = null
+
     val api: StudentApi
         get() = checkNotNull(apiImpl) { "StudentServiceLocator 尚未初始化" }
+
+    val teacherApi: TeacherApi
+        get() = checkNotNull(teacherApiImpl) { "StudentServiceLocator 尚未初始化" }
 
     fun init(context: Context) {
         if (apiImpl != null) return
@@ -27,6 +33,11 @@ object StudentServiceLocator {
                 BuildConfig.API_BASE_URL,
                 AuthServiceLocator.sessionManager,
                 StudentApi::class.java
+            )
+            teacherApiImpl = ApiClientFactory.buildService(
+                BuildConfig.API_BASE_URL,
+                AuthServiceLocator.sessionManager,
+                TeacherApi::class.java
             )
         }
     }

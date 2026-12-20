@@ -56,6 +56,17 @@
         <url-pattern>/api/v1/videos/*</url-pattern>
     </servlet-mapping>
 
+    <!-- 课程资料下载：/api/v1/resources/{id}/download；
+         鉴权由 AuthFilter(/api/v1/*) 完成，课程权限在 Servlet 内校验 -->
+    <servlet>
+        <servlet-name>ResourceDownloadServlet</servlet-name>
+        <servlet-class>com.zhixing.smartlearning.servlet.ResourceDownloadServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>ResourceDownloadServlet</servlet-name>
+        <url-pattern>/api/v1/resources/*</url-pattern>
+    </servlet-mapping>
+
     <!-- 学生端 / 教师端业务统一入口（Servlet → Service → DAO → JDBC） -->
     <servlet>
         <servlet-name>BusinessApiServlet</servlet-name>
