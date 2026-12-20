@@ -41,7 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zhixing.smartlearning.data.mock.MockAnalyticsRepository
+import com.zhixing.smartlearning.data.repository.AnalyticsRepository
 import com.zhixing.smartlearning.data.model.AnalyticsPeriod
 import com.zhixing.smartlearning.data.model.CourseAnalyticsData
 import com.zhixing.smartlearning.data.model.CourseTaskStatus
@@ -70,7 +70,7 @@ fun CourseAnalyticsScreen(
     suspend fun load(showLoading: Boolean = true) {
         if (showLoading) pageState = PageState.Loading
         try {
-            pageState = PageState.Success(MockAnalyticsRepository.getCourseAnalytics(courseId, selectedPeriod))
+            pageState = PageState.Success(AnalyticsRepository.getCourseAnalytics(courseId, selectedPeriod))
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
         }

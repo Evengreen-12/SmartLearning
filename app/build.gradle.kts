@@ -27,6 +27,12 @@ android {
             ?.trim()?.takeIf { it.isNotEmpty() }
             ?: "http://10.0.2.2:8080/"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+
+        // 直播后端（server-live，Spring Boot）地址唯一配置点，默认模拟器访问宿主机 8081
+        val liveApiBaseUrl = (project.findProperty("liveApiBaseUrl") as? String)
+            ?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "http://10.0.2.2:8081/"
+        buildConfigField("String", "LIVE_API_BASE_URL", "\"$liveApiBaseUrl\"")
     }
 
     buildTypes {
@@ -80,10 +86,15 @@ dependencies {
     implementation(libs.retrofit.converter.gson)
     implementation(libs.gson)
     implementation(libs.okhttp)
+    implementation(libs.coil.compose)
 
     // Media3：视频播放
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.ui)
+
+    // ZEGO Express SDK：直播推拉流
+    implementation(libs.zego.express.video)
 
     // Room：本地学习进度缓存
     implementation(libs.androidx.room.runtime)

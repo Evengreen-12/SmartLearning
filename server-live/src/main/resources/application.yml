@@ -1,0 +1,39 @@
+server:
+  # 独立于认证后端（8080），默认监听 8081；可通过 SERVER_PORT 覆盖
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: smartlearning-live-server
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:smartlearning}?useSSL=false&serverTimezone=UTC&characterEncoding=utf8&allowPublicKeyRetrieval=true
+    username: ${DB_USER:smartlearning_app}
+    password: ${DB_PASSWORD:}
+  jackson:
+    time-zone: UTC
+  config:
+    # 支持把本地真实配置放进 server-live/config/application.properties（已被 .gitignore 忽略）
+    import: optional:file:./config/application.properties
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+jwt:
+  # 必须与 server-java 认证后端保持一致，才能校验它签发的 Access Token
+  secret: ${JWT_SECRET_KEY:}
+  issuer: ${JWT_ISSUER:smartlearning}
+
+zego:
+  # ZEGO 控制台项目 AppID 与 ServerSecret（ServerSecret 必须为 32 位字符，禁止提交真实值）
+  app-id: ${ZEGO_APP_ID:0}
+  server-secret: ${ZEGO_SERVER_SECRET:}
+  # Token 有效期（秒），默认 1 小时
+  token-effective-seconds: ${ZEGO_TOKEN_EFFECTIVE_SECONDS:3600}
+
+logging:
+  level:
+    com.zhixing.smartlearning.live: INFO

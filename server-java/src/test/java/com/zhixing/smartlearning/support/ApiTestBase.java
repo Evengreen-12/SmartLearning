@@ -109,6 +109,33 @@ public abstract class ApiTestBase {
         mail.clear();
         try (Connection connection = Database.getConnection();
              Statement statement = connection.createStatement()) {
+            statement.execute("DELETE FROM ai_messages");
+            statement.execute("DELETE FROM ai_conversations");
+            statement.execute("DELETE FROM notes");
+            statement.execute("DELETE FROM favorites");
+            statement.execute("DELETE FROM student_profiles");
+            statement.execute("DELETE FROM live_sessions");
+            statement.execute("DELETE FROM user_interests");
+            statement.execute("DELETE FROM announcements");
+            statement.execute("DELETE FROM discussion_likes");
+            statement.execute("DELETE FROM discussion_replies");
+            statement.execute("DELETE FROM discussions");
+            statement.execute("DELETE FROM exam_answers");
+            statement.execute("DELETE FROM exam_attempts");
+            statement.execute("DELETE FROM exam_questions");
+            statement.execute("DELETE FROM exams");
+            statement.execute("DELETE FROM question_options");
+            statement.execute("DELETE FROM questions");
+            statement.execute("DELETE FROM resource_completion");
+            statement.execute("DELETE FROM learning_watch_segments");
+            statement.execute("DELETE FROM learning_sessions");
+            statement.execute("DELETE FROM learning_progress");
+            statement.execute("DELETE FROM course_enrollments");
+            statement.execute("DELETE FROM course_resources");
+            statement.execute("DELETE FROM course_lessons");
+            statement.execute("DELETE FROM course_chapters");
+            statement.execute("DELETE FROM courses");
+            statement.execute("DELETE FROM course_categories");
             statement.execute("DELETE FROM auth_sessions");
             statement.execute("DELETE FROM email_verification_codes");
             statement.execute("DELETE FROM users");
@@ -186,6 +213,36 @@ public abstract class ApiTestBase {
         HttpResponse<String> response = http.send(request,
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         return new Response(response.statusCode(), response.body());
+    }
+
+    protected static Response putJson(String path, String body, String token) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .header("Content-Type", "application/json;charset=UTF-8")
+                .header("Authorization", "Bearer " + token)
+                .PUT(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+        HttpResponse<String> response = http.send(request,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        return new Response(response.statusCode(), response.body());
+    }
+
+    protected static Response delete(String path, String token) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .header("Authorization", "Bearer " + token)
+                .DELETE()
+                .build();
+        HttpResponse<String> response = http.send(request,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        return new Response(response.statusCode(), response.body());
+    }
+
+    /** 使用固定测试密码登录并返回 Access Token。 */
+    protected static String loginToken(String username) throws Exception {
+        String token = loginPassword(username, "ExamplePassword123").text("access_token");
+        if (token == null || token.isBlank()) {
+            throw new IllegalStateException("登录失败，未取得 access_token: " + username);
+        }
+        return token;
     }
 
     // ------------------------------------------------------------------

@@ -51,9 +51,18 @@ public class ApiIntegrationTest extends ApiTestBase {
 
     @Test
     void unknownPathReturnsJson404() throws Exception {
-        Response response = get("/api/v1/not-exists");
+        // 业务接口统一受 JWT 保护：未登录访问未知路径返回 401，登录后返回统一 JSON 404
+        Response anonymous = get("/api/v1/not-exists");
+        assertEquals(401, anonymous.status());
+        assertEquals(40102, anonymous.code());
+
+        insertUser("unknown_path_student", "unknown.path@example.com", "ExamplePassword123",
+                true, true, "student");
+        Response login = loginPassword("unknown_path_student", "ExamplePassword123");
+        String token = login.text("access_token");
+        Response response = get("/api/v1/not-exists", token);
         assertEquals(404, response.status());
-        assertEquals(404, response.code());
+        assertEquals(40401, response.code());
         assertNotNull(response.text("message"));
     }
 

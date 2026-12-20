@@ -87,6 +87,18 @@ sealed class StudentDestination(val route: String) {
     /** 设置与账号安全 */
     data object Settings : StudentDestination("student/profile/settings")
 
+    /** 购买记录（订单列表） */
+    data object Orders : StudentDestination("student/profile/orders")
+
+    /** 种草笔记详情 */
+    data object NoteDetail : StudentDestination("student/notes/{noteId}") {
+        fun createRoute(noteId: String): String =
+            "student/notes/${Uri.encode(noteId)}"
+    }
+
+    /** 发布学习种草笔记 */
+    data object NotePublish : StudentDestination("student/notes/publish")
+
     /** 学情总览（S28） */
     data object AnalyticsOverview : StudentDestination("student/analytics")
 
@@ -105,10 +117,22 @@ sealed class StudentDestination(val route: String) {
     /** 我的课程（从学习中心进入） */
     data object MyCourses : StudentDestination("student/study/my-courses")
 
-    /** 在线考试答题：稳定 examId */
-    data object StudyExamTaking : StudentDestination("student/study/exams/{examId}") {
+    /** 考前确认页：须知、总分、时长、重考剩余次数 */
+    data object StudyExamIntro : StudentDestination("student/study/exams/intro/{examId}") {
         fun createRoute(examId: String): String =
-            "student/study/exams/${Uri.encode(examId)}"
+            "student/study/exams/intro/${Uri.encode(examId)}"
+    }
+
+    /** 在线考试答题：稳定 examId */
+    data object StudyExamTaking : StudentDestination("student/study/exams/taking/{examId}") {
+        fun createRoute(examId: String): String =
+            "student/study/exams/taking/${Uri.encode(examId)}"
+    }
+
+    /** 成绩详情报告：逐题解析与得分 */
+    data object StudyExamResult : StudentDestination("student/study/exam-results/{attemptId}") {
+        fun createRoute(attemptId: String): String =
+            "student/study/exam-results/${Uri.encode(attemptId)}"
     }
 
     /** 成绩中心 */
@@ -120,6 +144,12 @@ sealed class StudentDestination(val route: String) {
     /** 直播课堂 */
     data object StudyLive : StudentDestination("student/study/live")
 
+    /** 直播观看页：稳定 liveId */
+    data object LiveWatch : StudentDestination("student/live/{liveId}") {
+        fun createRoute(liveId: String): String =
+            "student/live/${Uri.encode(liveId)}"
+    }
+
     companion object {
         const val ARG_COURSE_ID = "courseId"
         const val ARG_LESSON_ID = "lessonId"
@@ -129,5 +159,7 @@ sealed class StudentDestination(val route: String) {
         const val ARG_ASSET_TAB = "tab"
         const val ARG_POST_ID = "postId"
         const val ARG_EXAM_ID = "examId"
+        const val ARG_ATTEMPT_ID = "attemptId"
+        const val ARG_LIVE_ID = "liveId"
     }
 }

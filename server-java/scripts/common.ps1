@@ -502,7 +502,7 @@ function Initialize-TomcatBase {
         $port = Get-ServerPort
         $shutdownPort = Get-ShutdownPort
         $content = [IO.File]::ReadAllText($serverXml)
-        $content = $content -replace '<Server port="\d+"', ('<Server port="' + $shutdownPort + '"')
+        $content = $content -replace '<Server port="[^"]*"', ('<Server port="' + $shutdownPort + '"')
         $content = $content -replace '(<Connector port=")\d+(" protocol="HTTP/1.1")', ('${1}' + $port + '${2}')
         [IO.File]::WriteAllText($serverXml, $content, (New-Object System.Text.UTF8Encoding($false)))
     }

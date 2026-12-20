@@ -42,7 +42,7 @@ cd server-java
 常用参数：
 
 ```powershell
-.\scripts\run.ps1 -SkipTests      # 构建时跳过 49 个自动化测试
+.\scripts\run.ps1 -SkipTests      # 构建时跳过 63 个自动化测试
 .\scripts\run.ps1 -Rebuild        # 强制重新构建
 .\scripts\run.ps1 -ForceRestart   # 即使已在运行也重启
 ```
@@ -123,7 +123,7 @@ SERVER_SHUTDOWN_PORT=8055
 | `scripts/run.ps1` | **一键启动**：检查 → 按需构建 → 部署 → 启动 → 健康检查 | 否 |
 | `scripts/setup.ps1` | 环境检查，自动发现并写入本地路径 | 否 |
 | `scripts/init-db.ps1` | 执行 `schema.sql` + `seed.sql`（幂等，只建表不删数据） | 是（仅建表 / 演示数据） |
-| `scripts/deploy.ps1` | `mvn clean package`（含 49 个测试）+ 部署 WAR | 否 |
+| `scripts/deploy.ps1` | `mvn clean package`（含 63 个测试）+ 部署 WAR | 否 |
 | `scripts/start.ps1` | 启动已部署的 WAR，等待健康检查 | 否 |
 | `scripts/stop.ps1` | 通过独立关闭端口停止项目专用 Tomcat | 否 |
 | `scripts/check.ps1` | 自检环境、数据库、部署与接口 | 否 |
@@ -191,9 +191,11 @@ SERVER_SHUTDOWN_PORT=8055
 .\mvnw.cmd clean package
 ```
 
-- 共 **49** 个自动化测试（嵌入式 Tomcat 真实 HTTP + H2 MySQL 兼容模式）；
+- 共 **63** 个自动化测试（嵌入式 Tomcat 真实 HTTP + H2 MySQL 兼容模式）；
 - 覆盖注册、两种登录、刷新令牌轮换与重用检测、登出、重置密码、验证码全流程、
-  错误码、配置缺失 fail-fast、Python 历史密码哈希兼容、并发消费等。
+  错误码、配置缺失 fail-fast、Python 历史密码哈希兼容、并发消费；
+- 学生端业务：课程订阅、学习进度区间覆盖率、取题脱敏、客观题判分、重复交卷、
+  正式卷成绩发布、越权访问、讨论权限、推荐排除已订阅、学情聚合。
 
 文档：
 

@@ -1,0 +1,232 @@
+package com.zhixing.smartlearning.data.repository
+
+import android.content.Context
+import android.net.Uri
+import com.zhixing.smartlearning.data.model.TeacherChapter
+import com.zhixing.smartlearning.data.model.TeacherCourse
+import com.zhixing.smartlearning.data.model.TeacherCourseStatus
+import com.zhixing.smartlearning.data.model.TeacherLesson
+import com.zhixing.smartlearning.data.model.TeacherMaterial
+import com.zhixing.smartlearning.data.remote.ChapterRequest
+import com.zhixing.smartlearning.data.remote.MoveRequest
+import com.zhixing.smartlearning.data.remote.StudentServiceLocator
+import com.zhixing.smartlearning.data.remote.TeacherCourseDetailDto
+import com.zhixing.smartlearning.data.remote.TeacherCourseDto
+import com.zhixing.smartlearning.data.remote.TeacherCourseRequest
+import com.zhixing.smartlearning.data.remote.TeacherLessonRequest
+import com.zhixing.smartlearning.data.remote.TeacherMaterialDto
+import com.zhixing.smartlearning.data.remote.apiCall
+import com.zhixing.smartlearning.data.remote.toRemoteId
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.source
+import java.util.Locale
+
+/** 教师端课程 / 章节 / 课时 / 资料数据源，全部走真实后端接口。 */
+object TeacherCourseRepository {
+
+    private val teacherApi get() = StudentServiceLocator.teacherApi
+    private val studentApi get() = StudentServiceLocator.api
+
+    private var categoryIds: Map<String, Long>? = null
+
+    suspend fun getCourses(): List<TeacherCourse> =
+        apiCall { teacherApi.courses() }.items.map { it.toTeacherCourse() }
+
+    suspend fun getCourse(courseId: String): TeacherCourse =
+        apiCall { teacherApi.courseDetail(courseId.toRemoteId()) }.toTeacherCourse()
+
+    suspend fun createCourse(
+        title: String,
+        description: String,
+        category: String,
+        level: String,
+        publishNow: Boolean
+    ) {
+        val id = apiCall {
+            teacherApi.createCourse(
+                TeacherCourseRequest(title, description, categoryIdFor(category), level)
+            )
+        }.id
+        if (publishNow) {
+            apiCall { teacherApi.publishCourse(id) }
+        }
+    }
+
+    suspend fun updateCourse(
+        courseId: String,
+        title: String,
+        description: String,
+        category: String,
+        level: String
+    ) {
+        apiCall {
+            teacherApi.updateCourse(
+                courseId.toRemoteId(),
+                TeacherCourseRequest(title, description, categoryIdFor(category), level)
+            )
+        }
+    }
+
+    suspend fun publishCourse(courseId: String) {
+        apiCall { teacherApi.publishCourse(courseId.toRemoteId()) }
+    }
+
+    suspend fun unpublishCourse(courseId: String) {
+        apiCall { teacherApi.unpublishCourse(courseId.toRemoteId()) }
+    }
+
+    // ---------------- 章节 / 课时 ----------------
+
+    suspend fun addChapter(courseId: String, title: String) {
+        apiCall { teacherApi.createChapter(courseId.toRemoteId(), ChapterRequest(title)) }
+    }
+
+    suspend fun renameChapter(courseId: String, chapterId: String, title: String) {
+        apiCall { teacherApi.updateChapter(chapterId.toRemoteId(), ChapterRequest(title)) }
+    }
+
+    suspend fun deleteChapter(courseId: String, chapterId: String) {
+        apiCall { teacherApi.deleteChapter(chapterId.toRemoteId()) }
+    }
+
+    suspend fun moveChapter(courseId: String, chapterId: String, up: Boolean) {
+        apiCall { teacherApi.moveChapter(chapterId.toRemoteId(), MoveRequest(if (up) "up" else "down")) }
+    }
+
+    suspend fun addLesson(courseId: String, chapterId: String, title: String, durationMinutes: Int) {
+        apiCall {
+            teacherApi.createLesson(
+                chapterId.toRemoteId(),
+                TeacherLessonRequest(title, durationMinutes * 60)
+            )
+        }
+    }
+
+    suspend fun updateLesson(
+        courseId: String,
+        chapterId: String,
+        lessonId: String,
+        title: String,
+        durationMinutes: Int
+    ) {
+        apiCall {
+            teacherApi.updateLesson(
+                lessonId.toRemoteId(),
+                TeacherLessonRequest(title, durationMinutes * 60)
+            )
+        }
+    }
+
+    suspend fun deleteLesson(courseId: String, chapterId: String, lessonId: String) {
+        apiCall { teacherApi.deleteLesson(lessonId.toRemoteId()) }
+    }
+
+    suspend fun moveLesson(courseId: String, chapterId: String, lessonId: String, up: Boolean) {
+        apiCall { teacherApi.moveLesson(lessonId.toRemoteId(), MoveRequest(if (up) "up" else "down")) }
+    }
+
+    // ---------------- 资料 ----------------
+
+    /** 上传真实课件文件（multipart），文件内容从所选 content:// 流式读取。 */
+    suspend fun uploadMaterial(
+        context: Context,
+        courseId: String,
+        chapterId: String,
+        lessonId: String,
+        uri: Uri,
+        name: String,
+        type: String
+    ) {
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri)?.toMediaTypeOrNull()
+        val fileBody = object : RequestBody() {
+            override fun contentType() = mime
+            override fun writeTo(sink: BufferedSink) {
+                val input = resolver.openInputStream(uri)
+                    ?: throw IllegalStateException("无法读取所选文件")
+                input.use { stream -> sink.writeAll(stream.source()) }
+            }
+        }
+        val part = MultipartBody.Part.createFormData("file", name, fileBody)
+        val textType = "text/plain".toMediaTypeOrNull()
+        apiCall {
+            teacherApi.uploadResource(
+                courseId = courseId.toRemoteId().toString().toRequestBody(textType),
+                lessonId = lessonId.toRemoteId().toString().toRequestBody(textType),
+                title = name.toRequestBody(textType),
+                file = part
+            )
+        }
+    }
+
+    private fun formatSize(sizeBytes: Long): String = when {
+        sizeBytes >= 1024L * 1024 * 1024 ->
+            String.format(Locale.US, "%.1f GB", sizeBytes / 1024.0 / 1024.0 / 1024.0)
+        sizeBytes >= 1024L * 1024 ->
+            String.format(Locale.US, "%.1f MB", sizeBytes / 1024.0 / 1024.0)
+        sizeBytes >= 1024L -> String.format(Locale.US, "%.0f KB", sizeBytes / 1024.0)
+        else -> "$sizeBytes B"
+    }
+
+    /** 课程分类名 → 分类 ID（分类来自后端 /course-categories，首次使用时加载并缓存）。 */
+    private suspend fun categoryIdFor(name: String): Long? {
+        val map = categoryIds ?: apiCall { studentApi.courseCategories() }
+            .items.associate { it.name to it.id }
+            .also { categoryIds = it }
+        return map[name]
+    }
+
+    private fun TeacherCourseDto.toTeacherCourse(): TeacherCourse = TeacherCourse(
+        id = id.toString(),
+        title = title.orEmpty(),
+        description = description.orEmpty(),
+        category = category?.takeIf { it.isNotBlank() } ?: "未分类",
+        level = level?.takeIf { it.isNotBlank() } ?: "未设置",
+        status = toStatus(status),
+        studentCount = studentCount,
+        updatedAt = updatedAt.orEmpty()
+    )
+
+    private fun TeacherCourseDetailDto.toTeacherCourse(): TeacherCourse = TeacherCourse(
+        id = id.toString(),
+        title = title.orEmpty(),
+        description = description.orEmpty(),
+        category = category?.takeIf { it.isNotBlank() } ?: "未分类",
+        level = level?.takeIf { it.isNotBlank() } ?: "未设置",
+        status = toStatus(status),
+        studentCount = studentCount,
+        updatedAt = updatedAt.orEmpty(),
+        chapters = chapters.map { chapter ->
+            TeacherChapter(
+                id = chapter.id.toString(),
+                title = chapter.title.orEmpty(),
+                lessons = chapter.lessons.map { lesson ->
+                    TeacherLesson(
+                        id = lesson.id.toString(),
+                        title = lesson.title.orEmpty(),
+                        durationMinutes = lesson.durationMinutes,
+                        materials = lesson.materials.map { it.toTeacherMaterial() }.toMutableList()
+                    )
+                }.toMutableList()
+            )
+        }.toMutableList()
+    )
+
+    private fun TeacherMaterialDto.toTeacherMaterial(): TeacherMaterial = TeacherMaterial(
+        id = id.toString(),
+        name = title.orEmpty(),
+        type = fileType?.takeIf { it.isNotBlank() } ?: "FILE",
+        sizeText = formatSize(sizeBytes),
+        url = fileUrl.orEmpty()
+    )
+
+    private fun toStatus(status: String?): TeacherCourseStatus = when (status) {
+        "published" -> TeacherCourseStatus.PUBLISHED
+        "archived" -> TeacherCourseStatus.UNPUBLISHED
+        else -> TeacherCourseStatus.DRAFT
+    }
+}

@@ -27,10 +27,28 @@ public class AuthFilter implements Filter {
 
     private static final String BEARER_PREFIX = "Bearer ";
 
+    /** 无需登录即可访问的公开接口（认证入口与健康检查）。 */
+    private static final java.util.Set<String> PUBLIC_PATHS = java.util.Set.of(
+            "/api/v1/health",
+            "/api/v1/health/db",
+            "/api/v1/auth/email-codes",
+            "/api/v1/auth/register",
+            "/api/v1/auth/login/password",
+            "/api/v1/auth/login/email-code",
+            "/api/v1/auth/refresh",
+            "/api/v1/auth/password/reset"
+    );
+
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
             throws IOException, ServletException {
         HttpServletRequest httpRequest = (HttpServletRequest) request;
+
+        String path = httpRequest.getRequestURI().substring(httpRequest.getContextPath().length());
+        if (PUBLIC_PATHS.contains(path) || "OPTIONS".equalsIgnoreCase(httpRequest.getMethod())) {
+            chain.doFilter(request, response);
+            return;
+        }
 
         String header = httpRequest.getHeader("Authorization");
         if (header == null || !header.regionMatches(true, 0, BEARER_PREFIX, 0,

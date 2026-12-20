@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.BuildConfig
 import com.zhixing.smartlearning.R
 import com.zhixing.smartlearning.data.local.AppDatabase
-import com.zhixing.smartlearning.data.mock.MockSettingsRepository
+import com.zhixing.smartlearning.data.repository.SettingsRepository
 import com.zhixing.smartlearning.ui.components.ZhxConfirmDialog
 import com.zhixing.smartlearning.ui.student.home.SimpleTopBar
 import kotlinx.coroutines.launch
@@ -67,7 +67,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val notificationsEnabled by MockSettingsRepository.notificationsEnabled.collectAsState()
+    val notificationsEnabled by SettingsRepository.notificationsEnabled.collectAsState()
     var showLogoutDialog by remember { mutableStateOf(false) }
     var documentDialog by remember { mutableStateOf<DocumentDialog?>(null) }
 
@@ -105,7 +105,7 @@ fun SettingsScreen(
                         trailing = {
                             Switch(
                                 checked = notificationsEnabled,
-                                onCheckedChange = { MockSettingsRepository.setNotificationsEnabled(it) }
+                                onCheckedChange = { SettingsRepository.setNotificationsEnabled(it) }
                             )
                         }
                     )

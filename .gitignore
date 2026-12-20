@@ -34,3 +34,4 @@ key.properties
 *.log
 .DS_Store
 Thumbs.db
+.screenshots/

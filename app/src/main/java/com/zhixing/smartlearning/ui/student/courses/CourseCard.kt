@@ -1,6 +1,5 @@
 package com.zhixing.smartlearning.ui.student.courses
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -23,17 +22,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
 import com.zhixing.smartlearning.R
 import com.zhixing.smartlearning.data.model.Course
 import com.zhixing.smartlearning.data.model.CourseSubscriptionStatus
@@ -46,7 +44,9 @@ import com.zhixing.smartlearning.data.model.CourseSubscriptionStatus
 fun CourseCard(
     course: Course,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSubscribe: (() -> Unit)? = null,
+    onBuy: (() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(20.dp)
 
@@ -99,22 +99,63 @@ fun CourseCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+
+                // 电商化按钮：订阅 / 购买
+                CourseActionButton(
+                    course = course,
+                    onSubscribe = onSubscribe,
+                    onBuy = onBuy
+                )
             }
+        }
+    }
+}
+
+/** 订阅 / 购买按钮，按课程类型与购买/订阅状态展示。 */
+@Composable
+private fun CourseActionButton(
+    course: Course,
+    onSubscribe: (() -> Unit)?,
+    onBuy: (() -> Unit)?
+) {
+    if (onSubscribe == null && onBuy == null) return
+    if (course.buyStatus) return  // 已拥有权限，无需操作
+
+    val paid = course.courseType == "paid"
+    Spacer(modifier = Modifier.size(10.dp))
+
+    if (paid && onBuy != null) {
+        // 付费课程：立即购买
+        androidx.compose.material3.Button(
+            onClick = onBuy,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.courses_btn_buy) + " · " +
+                    stringResource(R.string.courses_price, course.price),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    } else if (!paid && onSubscribe != null) {
+        // 免费课程：订阅
+        androidx.compose.material3.Button(
+            onClick = onSubscribe,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.courses_btn_subscribe),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
 
 @Composable
 private fun CourseCover(course: Course) {
-    val context = LocalContext.current
-    // 约定：本地封面文件名 = 课程 ID 转成合法资源名。
-    // 例如 course-1001 -> course_1001，图片放在 res/drawable/ 或 res/drawable-nodpi/。
-    // 找不到图片时返回 0，回退到浅蓝渐变占位。
-    val coverResId = remember(course.id) {
-        val resName = course.id.lowercase().replace(Regex("[^a-z0-9_]"), "_")
-        context.resources.getIdentifier(resName, "drawable", context.packageName)
-    }
-
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -129,25 +170,45 @@ private fun CourseCover(course: Course) {
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (coverResId != 0) {
-            Image(
-                painter = painterResource(coverResId),
-                contentDescription = stringResource(R.string.courses_cover_desc),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+        if (course.coverUrl.isNullOrBlank()) {
+            // 无封面地址：文字兜底，禁止占位图
+            Text(
+                text = stringResource(R.string.courses_no_cover),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            // 未放置本地封面时的渐变占位
-            Icon(
-                imageVector = Icons.Outlined.AutoStories,
+            SubcomposeAsyncImage(
+                model = course.coverUrl,
                 contentDescription = stringResource(R.string.courses_cover_desc),
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                modifier = Modifier.size(40.dp)
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                error = {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.courses_no_cover),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             )
         }
 
+        // 左上角：免费 / 付费标签
+        CourseTypeBadge(
+            courseType = course.courseType,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+        )
+
+        // 右上角：已购买 / 已订阅状态
         CourseStatusBadge(
-            status = course.status,
+            course = course,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(8.dp)
@@ -155,33 +216,45 @@ private fun CourseCover(course: Course) {
     }
 }
 
+/** 免费 / 付费标签。 */
 @Composable
-private fun CourseStatusBadge(
-    status: CourseSubscriptionStatus,
-    modifier: Modifier = Modifier
-) {
-    val subscribed = status == CourseSubscriptionStatus.SUBSCRIBED
-    val background = if (subscribed) {
+private fun CourseTypeBadge(courseType: String, modifier: Modifier = Modifier) {
+    val paid = courseType == "paid"
+    val background = if (paid) {
+        androidx.compose.ui.graphics.Color(0xFFF59E0B)
+    } else {
         MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     }
-    val contentColor = if (subscribed) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
     Text(
-        text = stringResource(
-            if (subscribed) R.string.courses_status_subscribed
-            else R.string.courses_status_not_subscribed
-        ),
+        text = stringResource(if (paid) R.string.courses_type_paid else R.string.courses_type_free),
         style = MaterialTheme.typography.labelSmall,
-        color = contentColor,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onPrimary,
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(background)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    )
+}
+
+@Composable
+private fun CourseStatusBadge(
+    course: Course,
+    modifier: Modifier = Modifier
+) {
+    // 已购买（拥有权限）优先显示；付费已订阅未购买显示「已订阅」
+    val text = when {
+        course.buyStatus -> stringResource(R.string.courses_status_bought)
+        course.subscribeStatus -> stringResource(R.string.courses_status_subscribed)
+        else -> null
+    } ?: return
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onPrimary,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }

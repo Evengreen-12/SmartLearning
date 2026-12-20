@@ -18,7 +18,16 @@ data class Course(
     val description: String,
     val teacher: String,
     val category: String,
-    val status: CourseSubscriptionStatus
+    val status: CourseSubscriptionStatus,
+    /** 推荐理由（仅推荐接口返回，普通列表为 null） */
+    val reason: String? = null,
+    /** free / paid */
+    val courseType: String = "free",
+    val price: String = "0",
+    /** 是否已拥有观看权限（免费已订阅 / 付费已购买） */
+    val buyStatus: Boolean = false,
+    /** 是否已订阅关注 */
+    val subscribeStatus: Boolean = false
 )
 
 /** 课程订阅状态，wireValue 为接口 / 数据库取值 */
@@ -36,5 +45,6 @@ data class CourseCategory(
 /** 课程排序方式，wireValue 对应接口参数 sort */
 enum class CourseSort(val wireValue: String) {
     LATEST("latest"),
-    HOT("hot")
+    HOT("hot"),
+    RECOMMEND("recommend")
 }

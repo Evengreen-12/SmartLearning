@@ -33,21 +33,55 @@
         <url-pattern>/*</url-pattern>
     </filter-mapping>
 
-    <!-- 3. JWT 身份认证：仅作用于受保护接口 -->
+    <!-- 3. JWT 身份认证：作用于所有业务接口，公开认证入口在过滤器内放行 -->
     <filter>
         <filter-name>AuthFilter</filter-name>
         <filter-class>com.zhixing.smartlearning.filter.AuthFilter</filter-class>
     </filter>
     <filter-mapping>
         <filter-name>AuthFilter</filter-name>
-        <url-pattern>/api/v1/auth/me</url-pattern>
-    </filter-mapping>
-    <filter-mapping>
-        <filter-name>AuthFilter</filter-name>
-        <url-pattern>/api/v1/auth/logout</url-pattern>
+        <url-pattern>/api/v1/*</url-pattern>
     </filter-mapping>
 
     <!-- ===== Servlet ===== -->
+
+    <!-- 视频流式播放：/api/v1/videos/{id}/stream，支持 Range（拖动 / 分段加载）；
+         鉴权由 AuthFilter(/api/v1/*) 完成，课程权限在 Servlet 内校验 -->
+    <servlet>
+        <servlet-name>VideoStreamServlet</servlet-name>
+        <servlet-class>com.zhixing.smartlearning.servlet.VideoStreamServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>VideoStreamServlet</servlet-name>
+        <url-pattern>/api/v1/videos/*</url-pattern>
+    </servlet-mapping>
+
+    <!-- 课程资料下载：/api/v1/resources/{id}/download；
+         鉴权由 AuthFilter(/api/v1/*) 完成，课程权限在 Servlet 内校验 -->
+    <servlet>
+        <servlet-name>ResourceDownloadServlet</servlet-name>
+        <servlet-class>com.zhixing.smartlearning.servlet.ResourceDownloadServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>ResourceDownloadServlet</servlet-name>
+        <url-pattern>/api/v1/resources/*</url-pattern>
+    </servlet-mapping>
+
+    <!-- 学生端 / 教师端业务统一入口（Servlet → Service → DAO → JDBC） -->
+    <servlet>
+        <servlet-name>BusinessApiServlet</servlet-name>
+        <servlet-class>com.zhixing.smartlearning.servlet.BusinessApiServlet</servlet-class>
+        <!-- 教师端视频上传需要 multipart 解析；对普通 JSON 请求无影响 -->
+        <multipart-config>
+            <max-file-size>209715200</max-file-size>
+            <max-request-size>220200960</max-request-size>
+            <file-size-threshold>1048576</file-size-threshold>
+        </multipart-config>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>BusinessApiServlet</servlet-name>
+        <url-pattern>/api/v1/*</url-pattern>
+    </servlet-mapping>
 
     <servlet>
         <servlet-name>RootServlet</servlet-name>

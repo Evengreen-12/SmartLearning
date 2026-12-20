@@ -32,11 +32,34 @@ public final class ErrorCode {
 
     // 403
     public static final int FORBIDDEN = 40301;
+    public static final int NOT_ENROLLED = 40302;
+    public static final int NOT_COURSE_OWNER = 40303;
+
+    // 404
+    public static final int NOT_FOUND = 40401;
+    public static final int COURSE_NOT_FOUND = 40402;
+    public static final int EXAM_NOT_FOUND = 40403;
+    public static final int ATTEMPT_NOT_FOUND = 40404;
 
     // 409
     public static final int USERNAME_TAKEN = 40901;
     public static final int EMAIL_TAKEN = 40902;
     public static final int CODE_ALREADY_USED = 40903;
+    public static final int ALREADY_ENROLLED = 40904;
+    public static final int DUPLICATE_SUBMIT = 40905;
+    public static final int ATTEMPT_LIMIT = 40906;
+
+    // 400（业务校验）
+    public static final int EXAM_NOT_AVAILABLE = 40011;
+    public static final int ATTEMPT_CLOSED = 40012;
+    public static final int INVALID_ANSWER = 40013;
+    public static final int RESULT_NOT_RELEASED = 40014;
+
+    // 502 / 503
+    public static final int AI_NOT_CONFIGURED = 50301;
+    public static final int AI_UPSTREAM_FAILED = 50202;
+    /** 大模型账号余额不足（上游返回 402），前端据此展示友好提示 */
+    public static final int AI_INSUFFICIENT_BALANCE = 40201;
 
     // 429
     public static final int RESEND_TOO_SOON = 42901;

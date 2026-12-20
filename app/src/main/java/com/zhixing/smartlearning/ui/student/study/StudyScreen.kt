@@ -55,8 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockMyCoursesRepository
-import com.zhixing.smartlearning.data.mock.MockStudyRepository
+import com.zhixing.smartlearning.data.repository.MyCoursesRepository
+import com.zhixing.smartlearning.data.repository.StudyRepository
 import com.zhixing.smartlearning.data.model.Course
 import com.zhixing.smartlearning.data.model.MyCourseStatus
 import com.zhixing.smartlearning.data.model.StudyOverview
@@ -91,8 +91,8 @@ fun StudyScreen(
     suspend fun load(showLoading: Boolean = true) {
         if (showLoading) pageState = PageState.Loading
         try {
-            val overview = MockStudyRepository.getOverview()
-            val learningCourses = MockMyCoursesRepository.getMyCourses()
+            val overview = StudyRepository.getOverview()
+            val learningCourses = MyCoursesRepository.getMyCourses()
                 .filter { it.status == MyCourseStatus.LEARNING }
                 .map { it.course }
             pageState = PageState.Success(
@@ -441,7 +441,12 @@ private fun StudyCourseCover(course: Course) {
     val context = LocalContext.current
     val coverResId = remember(course.id) {
         val resName = course.id.lowercase().replace(Regex("[^a-z0-9_]"), "_")
-        context.resources.getIdentifier(resName, "drawable", context.packageName)
+        // 纯数字 ID 会被 getIdentifier 误当成资源 ID 解析，这里只查找旧式带字母的资源名
+        if (resName.any { it in 'a'..'z' }) {
+            context.resources.getIdentifier(resName, "drawable", context.packageName)
+        } else {
+            0
+        }
     }
     Box(
         modifier = Modifier

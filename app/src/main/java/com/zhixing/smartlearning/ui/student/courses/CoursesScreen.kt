@@ -1,5 +1,7 @@
 package com.zhixing.smartlearning.ui.student.courses
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,10 +21,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -37,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,12 +56,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockCourseRepository
+import com.zhixing.smartlearning.data.repository.CourseRepository
+import com.zhixing.smartlearning.data.repository.CommerceRepository
+import com.zhixing.smartlearning.data.repository.toCourse
 import com.zhixing.smartlearning.data.model.Course
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.SubcomposeAsyncImage
+import com.zhixing.smartlearning.data.remote.StudyNoteDto
+import com.zhixing.smartlearning.data.remote.RecommendFeedDto
 import com.zhixing.smartlearning.data.model.CourseSort
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
@@ -73,11 +91,12 @@ import kotlinx.coroutines.launch
 @Composable
 fun CoursesScreen(
     onCourseClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onNoteClick: (String) -> Unit = {}
 ) {
     var searchInput by rememberSaveable { mutableStateOf("") }
     var debouncedKeyword by rememberSaveable { mutableStateOf("") }
-    var categoryId by rememberSaveable { mutableStateOf(MockCourseRepository.ALL_CATEGORY_ID) }
+    var categoryId by rememberSaveable { mutableStateOf(CourseRepository.ALL_CATEGORY_ID) }
     var sort by rememberSaveable { mutableStateOf(CourseSort.LATEST) }
 
     var listState by remember { mutableStateOf<PageState<List<Course>>>(PageState.Loading) }
@@ -89,6 +108,11 @@ fun CoursesScreen(
     // 请求序号：筛选条件变化 / 刷新时递增，避免旧请求结果覆盖新结果
     var generation by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    // 电商化：订阅 / 购买 / 支付弹窗
+    var payDialogCourse by remember { mutableStateOf<Course?>(null) }
+    var pendingOrderNo by remember { mutableStateOf<String?>(null) }
 
     suspend fun loadFirstPage() {
         val gen = ++generation
@@ -97,8 +121,7 @@ fun CoursesScreen(
         hasMore = true
         isLoadingMore = false
         try {
-            // 数据请求位置：真实实现替换为 GET /courses（keyword/category_id/sort/page/page_size）
-            val result = MockCourseRepository.fetchCourses(
+            val result = CourseRepository.fetchCourses(
                 keyword = debouncedKeyword,
                 categoryId = categoryId,
                 sort = sort,
@@ -114,9 +137,45 @@ fun CoursesScreen(
             }
         } catch (e: Exception) {
             if (gen == generation) {
-                // 真实接口：401 -> PageState.Unauthorized，403 -> PageState.Forbidden
                 listState = PageState.Error(e.message)
             }
+        }
+    }
+
+    fun toast(msg: String) {
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun subscribeCourse(course: Course) {
+        scope.launch {
+            runCatching { CommerceRepository.subscribe(course.id) }
+                .onSuccess { loadFirstPage(); toast("订阅成功") }
+                .onFailure { toast(it.message ?: "订阅失败") }
+        }
+    }
+
+    fun startBuy(course: Course) {
+        scope.launch {
+            runCatching { CommerceRepository.createOrder(course.id) }
+                .onSuccess { order ->
+                    pendingOrderNo = order.orderNo
+                    payDialogCourse = course
+                }
+                .onFailure { toast(it.message ?: "下单失败") }
+        }
+    }
+
+    fun confirmPay() {
+        val orderNo = pendingOrderNo ?: return
+        scope.launch {
+            runCatching { CommerceRepository.payOrder(orderNo) }
+                .onSuccess {
+                    payDialogCourse = null
+                    pendingOrderNo = null
+                    loadFirstPage()
+                    toast("支付成功，已获得课程观看权限")
+                }
+                .onFailure { toast(it.message ?: "支付失败") }
         }
     }
 
@@ -142,7 +201,7 @@ fun CoursesScreen(
             val gen = ++generation
             isRefreshing = true
             try {
-                val result = MockCourseRepository.fetchCourses(
+                val result = CourseRepository.fetchCourses(
                     keyword = debouncedKeyword,
                     categoryId = categoryId,
                     sort = sort,
@@ -174,7 +233,7 @@ fun CoursesScreen(
         isLoadingMore = true
         scope.launch {
             try {
-                val result = MockCourseRepository.fetchCourses(
+                val result = CourseRepository.fetchCourses(
                     keyword = debouncedKeyword,
                     categoryId = categoryId,
                     sort = sort,
@@ -220,19 +279,64 @@ fun CoursesScreen(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            PageStateContent(
-                state = listState,
-                onRetry = { scope.launch { loadFirstPage() } }
-            ) { courses ->
-                CoursesGrid(
-                    courses = courses,
-                    isLoadingMore = isLoadingMore,
-                    hasMore = hasMore,
+            if (sort == CourseSort.RECOMMEND) {
+                RecommendFeedContent(
                     onCourseClick = onCourseClick,
-                    onLoadMore = { loadMore() }
+                    onNoteClick = onNoteClick,
+                    onSubscribe = { subscribeCourse(it) },
+                    onBuy = { startBuy(it) }
                 )
+            } else {
+                PageStateContent(
+                    state = listState,
+                    onRetry = { scope.launch { loadFirstPage() } }
+                ) { courses ->
+                    CoursesGrid(
+                        courses = courses,
+                        isLoadingMore = isLoadingMore,
+                        hasMore = hasMore,
+                        onCourseClick = onCourseClick,
+                        onLoadMore = { loadMore() },
+                        onSubscribe = { subscribeCourse(it) },
+                        onBuy = { startBuy(it) }
+                    )
+                }
             }
         }
+    }
+
+    // 模拟支付弹窗：确认支付 / 取消
+    payDialogCourse?.let { course ->
+        AlertDialog(
+            onDismissRequest = { payDialogCourse = null; pendingOrderNo = null },
+            title = { Text(text = stringResource(R.string.courses_pay_title)) },
+            text = {
+                Column {
+                    Text(
+                        text = course.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.courses_pay_amount, course.price),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmPay() }) {
+                    Text(text = stringResource(R.string.courses_pay_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { payDialogCourse = null; pendingOrderNo = null }) {
+                    Text(text = stringResource(R.string.courses_pay_cancel))
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface
+        )
     }
 }
 
@@ -283,11 +387,12 @@ private fun CategoryRow(
     selectedId: String,
     onSelect: (String) -> Unit
 ) {
+    val categories by CourseRepository.categories.collectAsState()
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(MockCourseRepository.categories, key = { it.id }) { category ->
+        items(categories, key = { it.id }) { category ->
             FilterChip(
                 selected = selectedId == category.id,
                 onClick = { onSelect(category.id) },
@@ -328,6 +433,13 @@ private fun SortRow(
             label = { Text(text = stringResource(R.string.courses_sort_hot)) },
             colors = courseChipColors()
         )
+        Spacer(modifier = Modifier.width(8.dp))
+        FilterChip(
+            selected = sort == CourseSort.RECOMMEND,
+            onClick = { onSortChange(CourseSort.RECOMMEND) },
+            label = { Text(text = stringResource(R.string.courses_sort_recommend)) },
+            colors = courseChipColors()
+        )
     }
 }
 
@@ -345,7 +457,9 @@ private fun CoursesGrid(
     isLoadingMore: Boolean,
     hasMore: Boolean,
     onCourseClick: (String) -> Unit,
-    onLoadMore: () -> Unit
+    onLoadMore: () -> Unit,
+    onSubscribe: (Course) -> Unit,
+    onBuy: (Course) -> Unit
 ) {
     val gridState = rememberLazyGridState()
 
@@ -374,7 +488,9 @@ private fun CoursesGrid(
         items(courses, key = { it.id }) { course ->
             CourseCard(
                 course = course,
-                onClick = { onCourseClick(course.id) }
+                onClick = { onCourseClick(course.id) },
+                onSubscribe = { onSubscribe(course) },
+                onBuy = { onBuy(course) }
             )
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -419,3 +535,152 @@ private fun PaginationFooter(
 }
 
 private const val SEARCH_DEBOUNCE_MS = 300L
+
+// ------------------------------------------------------------------
+// 为你推荐：小红书风格混合推荐流（课程卡 + 种草笔记卡）
+// ------------------------------------------------------------------
+
+@Composable
+private fun RecommendFeedContent(
+    onCourseClick: (String) -> Unit,
+    onNoteClick: (String) -> Unit,
+    onSubscribe: (Course) -> Unit,
+    onBuy: (Course) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var pageState by remember { mutableStateOf<PageState<RecommendFeedDto>>(PageState.Loading) }
+
+    suspend fun load() {
+        pageState = PageState.Loading
+        try {
+            pageState = PageState.Success(CommerceRepository.getRecommendFeed())
+        } catch (e: Exception) {
+            pageState = PageState.Error(e.message)
+        }
+    }
+
+    LaunchedEffect(Unit) { load() }
+
+    PageStateContent(
+        state = pageState,
+        modifier = Modifier.fillMaxSize(),
+        onRetry = { scope.launch { load() } }
+    ) { feed ->
+        if (feed.items.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.feed_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(feed.items.size) { index ->
+                    val item = feed.items[index]
+                    when (item.type) {
+                        "note" -> item.note?.let { note ->
+                            NoteCard(note = note, onClick = { onNoteClick(note.id.toString()) })
+                        }
+                        else -> item.course?.let { courseDto ->
+                            val course = courseDto.toCourse()
+                            CourseCard(
+                                course = course,
+                                onClick = { onCourseClick(course.id) },
+                                onSubscribe = { onSubscribe(course) },
+                                onBuy = { onBuy(course) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 种草笔记卡片：发布者昵称 + 内容 + 配图 + 点赞数。 */
+@Composable
+private fun NoteCard(note: StudyNoteDto, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = note.studentName?.take(1).orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = note.studentName.orEmpty(),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                if (!note.courseTitle.isNullOrBlank()) {
+                    Text(
+                        text = note.courseTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = note.content.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!note.imgUrl.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                SubcomposeAsyncImage(
+                    model = note.imgUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.FavoriteBorder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "${note.likeCount}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}

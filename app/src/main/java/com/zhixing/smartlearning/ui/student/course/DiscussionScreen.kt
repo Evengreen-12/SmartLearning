@@ -52,8 +52,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockCourseRepository
-import com.zhixing.smartlearning.data.mock.MockDiscussionRepository
+import com.zhixing.smartlearning.data.repository.CourseRepository
+import com.zhixing.smartlearning.data.repository.DiscussionRepository
 import com.zhixing.smartlearning.data.model.Discussion
 import com.zhixing.smartlearning.data.model.DiscussionSort
 import com.zhixing.smartlearning.ui.components.PageState
@@ -64,8 +64,8 @@ import kotlinx.coroutines.launch
  * 课程讨论列表页：分类 / 排序、发帖、帖子列表、进入帖子详情。
  *
  * 数据请求位置：
- * - GET /courses/{id}/discussions -> [MockDiscussionRepository.getDiscussions]
- * - POST /discussions             -> [MockDiscussionRepository.createDiscussion]
+ * - GET /courses/{id}/discussions -> [DiscussionRepository.getDiscussions]
+ * - POST /discussions             -> [DiscussionRepository.createDiscussion]
  * 发帖 / 编辑 / 删除的权限由后端校验。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,11 +77,11 @@ fun DiscussionScreen(
     modifier: Modifier = Modifier
 ) {
     val courseName = remember(courseId) {
-        MockCourseRepository.findCourse(courseId)?.title ?: "课程讨论"
+        CourseRepository.findCourse(courseId)?.title ?: "课程讨论"
     }
     val scope = rememberCoroutineScope()
 
-    var category by rememberSaveable { mutableStateOf(MockDiscussionRepository.ALL_CATEGORY) }
+    var category by rememberSaveable { mutableStateOf(DiscussionRepository.ALL_CATEGORY) }
     var sort by rememberSaveable { mutableStateOf(DiscussionSort.LATEST) }
     var pageState by remember { mutableStateOf<PageState<List<Discussion>>>(PageState.Loading) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -91,7 +91,7 @@ fun DiscussionScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val list = MockDiscussionRepository.getDiscussions(courseId, category, sort)
+            val list = DiscussionRepository.getDiscussions(courseId, category, sort)
             pageState = if (list.isEmpty()) PageState.Empty else PageState.Success(list)
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
@@ -105,7 +105,7 @@ fun DiscussionScreen(
         scope.launch {
             isRefreshing = true
             try {
-                val list = MockDiscussionRepository.getDiscussions(courseId, category, sort)
+                val list = DiscussionRepository.getDiscussions(courseId, category, sort)
                 pageState = if (list.isEmpty()) PageState.Empty else PageState.Success(list)
             } catch (e: Exception) {
                 pageState = PageState.Error(e.message)
@@ -122,7 +122,7 @@ fun DiscussionScreen(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(MockDiscussionRepository.categories) { name ->
+            items(DiscussionRepository.categories) { name ->
                 FilterChip(
                     selected = category == name,
                     onClick = { category = name },
@@ -203,7 +203,7 @@ fun DiscussionScreen(
                     scope.launch {
                         try {
                             // POST /discussions
-                            MockDiscussionRepository.createDiscussion(courseId, content, category)
+                            DiscussionRepository.createDiscussion(courseId, content, category)
                             showComposer = false
                             load()
                         } finally {

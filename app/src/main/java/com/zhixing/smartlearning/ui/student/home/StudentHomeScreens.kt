@@ -45,7 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockHomeRepository
+import com.zhixing.smartlearning.data.repository.HomeRepository
 import com.zhixing.smartlearning.data.model.Announcement
 import com.zhixing.smartlearning.data.model.StudyTodo
 import com.zhixing.smartlearning.data.model.TodoType
@@ -93,7 +93,7 @@ fun TodoListScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val todos = MockHomeRepository.getTodos()
+            val todos = HomeRepository.getTodos()
             pageState = if (todos.isEmpty()) PageState.Empty else PageState.Success(todos)
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
@@ -142,7 +142,7 @@ fun TaskDetailScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val todo = MockHomeRepository.getTodo(taskId)
+            val todo = HomeRepository.getTodo(taskId)
             pageState = if (todo == null) PageState.Empty else PageState.Success(todo)
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
@@ -280,7 +280,7 @@ fun AnnouncementListScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val list = MockHomeRepository.getAnnouncements()
+            val list = HomeRepository.getAnnouncements()
             pageState = if (list.isEmpty()) PageState.Empty else PageState.Success(list)
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
@@ -356,7 +356,7 @@ fun AnnouncementDetailScreen(
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val announcement = MockHomeRepository.getAnnouncement(announcementId)
+            val announcement = HomeRepository.getAnnouncement(announcementId)
             pageState = if (announcement == null) PageState.Empty else PageState.Success(announcement)
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)

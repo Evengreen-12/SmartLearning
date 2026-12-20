@@ -1,0 +1,171 @@
+package com.zhixing.smartlearning.data.model
+
+/** 教师资料 */
+data class TeacherProfile(
+    val name: String,
+    val username: String,
+    val email: String,
+    val department: String = "计算机学院",
+    val avatarUri: String? = null
+)
+
+enum class TeacherCourseStatus(val label: String) {
+    DRAFT("草稿"),
+    PUBLISHED("已发布"),
+    UNPUBLISHED("已下架")
+}
+
+data class TeacherMaterial(
+    val id: String,
+    val name: String,
+    val type: String,
+    val sizeText: String,
+    val url: String,
+    val uploadStatus: String = "已上传"
+)
+
+data class TeacherLesson(
+    val id: String,
+    val title: String,
+    val durationMinutes: Int,
+    val materials: MutableList<TeacherMaterial> = mutableListOf()
+)
+
+data class TeacherChapter(
+    val id: String,
+    val title: String,
+    val lessons: MutableList<TeacherLesson> = mutableListOf()
+)
+
+data class TeacherCourse(
+    val id: String,
+    val title: String,
+    val description: String,
+    val category: String,
+    val level: String,
+    val status: TeacherCourseStatus,
+    val studentCount: Int,
+    val updatedAt: String,
+    val chapters: MutableList<TeacherChapter> = mutableListOf()
+)
+
+data class TeacherDiscussionReply(
+    val id: String,
+    val author: String,
+    val content: String,
+    val createdAt: String,
+    val isTeacher: Boolean = false
+)
+
+enum class TeacherDiscussionStatus(val label: String) {
+    PENDING("未回复"),
+    REPLIED("已回复"),
+    HIDDEN("已隐藏")
+}
+
+data class TeacherDiscussion(
+    val id: String,
+    val courseId: String,
+    val courseTitle: String,
+    val author: String,
+    val category: String,
+    val createdAt: String,
+    val content: String,
+    val status: TeacherDiscussionStatus,
+    val replies: MutableList<TeacherDiscussionReply> = mutableListOf()
+)
+
+data class TeacherDashboard(
+    val teacherName: String,
+    val courseCount: Int,
+    val studentCount: Int,
+    val examCount: Int,
+    val liveCount: Int,
+    val recentCourses: List<TeacherCourse>,
+    val pendingDiscussions: List<TeacherDiscussion>
+)
+
+enum class QuestionType(val label: String) {
+    SINGLE("单选题"),
+    MULTIPLE("多选题"),
+    JUDGE("判断题")
+}
+
+data class TeacherQuestion(
+    val id: String,
+    val courseId: String,
+    val courseTitle: String,
+    val type: QuestionType,
+    val stem: String,
+    val options: List<String>,
+    val answerKey: String,
+    val explanation: String,
+    val knowledgeTag: String,
+    val enabled: Boolean = true
+)
+
+data class TeacherExamAttempt(
+    val id: String,
+    val studentName: String,
+    val score: Int,
+    val totalScore: Int,
+    val submittedAt: String,
+    val durationMinutes: Int
+)
+
+enum class TeacherExamStatus(val label: String) {
+    DRAFT("草稿"),
+    PUBLISHED("已发布")
+}
+
+data class TeacherExam(
+    val id: String,
+    val title: String,
+    val courseId: String,
+    val courseTitle: String,
+    val durationMinutes: Int,
+    val totalScore: Int,
+    val questionIds: List<String>,
+    val status: TeacherExamStatus,
+    val attempts: MutableList<TeacherExamAttempt> = mutableListOf()
+)
+
+data class TeacherStudent(
+    val id: String,
+    val name: String,
+    val username: String,
+    val courseId: String,
+    val courseTitle: String,
+    val progressPercent: Int,
+    val lastStudyText: String,
+    val averageScore: Int,
+    val examCount: Int,
+    val completedLessons: Int,
+    val totalLessons: Int
+)
+
+enum class TeacherLiveStatus(val label: String) {
+    UPCOMING("未开始"),
+    LIVE("直播中"),
+    ENDED("已结束")
+}
+
+data class TeacherLiveMessage(
+    val id: String,
+    val author: String,
+    val content: String,
+    val time: String,
+    val isTeacher: Boolean = false
+)
+
+data class TeacherLiveSession(
+    val id: String,
+    val title: String,
+    val courseId: String,
+    val courseTitle: String,
+    val startTime: String,
+    val status: TeacherLiveStatus,
+    val pushUrl: String,
+    val playbackUrl: String,
+    val messages: MutableList<TeacherLiveMessage> = mutableListOf()
+)

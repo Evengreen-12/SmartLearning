@@ -49,8 +49,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.mock.MockCourseContentRepository
+import com.zhixing.smartlearning.data.remote.ReviewDto
+import com.zhixing.smartlearning.data.repository.CommerceRepository
+import com.zhixing.smartlearning.data.repository.CourseContentRepository
 import com.zhixing.smartlearning.data.model.Chapter
 import com.zhixing.smartlearning.data.model.CourseDetail
 import com.zhixing.smartlearning.data.model.EnrollmentStatus
@@ -87,16 +90,18 @@ fun CourseDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val enrollFailedText = stringResource(R.string.course_enroll_failed)
     val needSubscribeText = stringResource(R.string.course_need_subscribe)
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     var pageState by remember { mutableStateOf<PageState<CourseDetailData>>(PageState.Loading) }
     var enrolling by remember { mutableStateOf(false) }
+    var payDialog by remember { mutableStateOf<Pair<String, String>?>(null) } // (title, orderNo)
 
     suspend fun load() {
         pageState = PageState.Loading
         try {
-            val detail = MockCourseContentRepository.getCourseDetail(courseId)
-            val chapters = MockCourseContentRepository.getChapters(courseId)
-            val enrollment = MockCourseContentRepository.getEnrollmentStatus(courseId)
+            val detail = CourseContentRepository.getCourseDetail(courseId)
+            val chapters = CourseContentRepository.getChapters(courseId)
+            val enrollment = CourseContentRepository.getEnrollmentStatus(courseId)
             pageState = if (chapters.isEmpty()) {
                 PageState.Empty
             } else {
@@ -114,17 +119,43 @@ fun CourseDetailScreen(
         enrolling = true
         scope.launch {
             try {
-                // POST enroll；成功后刷新订阅状态
-                MockCourseContentRepository.enroll(courseId)
-                val current = (pageState as? PageState.Success)?.data
-                if (current != null) {
-                    pageState = PageState.Success(current.copy(enrollment = EnrollmentStatus.SUBSCRIBED))
+                // 免费课程订阅；付费课程不可通过 enroll 绕过购买
+                val detail = (pageState as? PageState.Success)?.data?.detail
+                if (detail != null && detail.courseType == "paid" && !detail.buyStatus) {
+                    // 付费课程：下单 → 弹支付确认
+                    val order = CommerceRepository.createOrder(courseId)
+                    payDialog = (detail.title) to order.orderNo
+                } else {
+                    CommerceRepository.subscribe(courseId)
+                    load()
                 }
-            } catch (_: Exception) {
-                snackbarHostState.showSnackbar(enrollFailedText)
+            } catch (e: Exception) {
+                snackbarHostState.showSnackbar(e.message ?: enrollFailedText)
             } finally {
                 enrolling = false
             }
+        }
+    }
+
+    fun confirmPay(orderNo: String) {
+        scope.launch {
+            runCatching { CommerceRepository.payOrder(orderNo) }
+                .onSuccess {
+                    payDialog = null
+                    load()
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.courses_pay_success),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+                .onFailure {
+                    android.widget.Toast.makeText(
+                        context,
+                        it.message ?: context.getString(R.string.review_failed),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
         }
     }
 
@@ -143,6 +174,9 @@ fun CourseDetailScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (successData != null) {
+                val detail = successData.detail
+                val paid = detail.courseType == "paid"
+                val hasAccess = detail.buyStatus || (!paid && subscribed)
                 Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
                     Box(
                         modifier = Modifier
@@ -150,13 +184,15 @@ fun CourseDetailScreen(
                             .padding(horizontal = 20.dp, vertical = 12.dp)
                     ) {
                         ZhxPrimaryButton(
-                            text = stringResource(
-                                if (subscribed) R.string.course_continue_learning
-                                else R.string.course_subscribe
-                            ),
+                            text = when {
+                                hasAccess -> stringResource(R.string.course_continue_learning)
+                                paid -> stringResource(R.string.courses_btn_buy) + " · " +
+                                    stringResource(R.string.courses_price, detail.price)
+                                else -> stringResource(R.string.course_subscribe)
+                            },
                             enabled = !enrolling,
                             onClick = {
-                                if (subscribed) {
+                                if (hasAccess) {
                                     val firstLessonId = successData.chapters
                                         .firstOrNull()?.lessons?.firstOrNull()?.id
                                     if (firstLessonId != null) {
@@ -182,11 +218,20 @@ fun CourseDetailScreen(
                 modifier = Modifier.fillMaxSize(),
                 onRetry = { scope.launch { load() } }
             ) { data ->
+                val detail = data.detail
+                val paid = detail.courseType == "paid"
+                val hasAccess = detail.buyStatus || (!paid && data.enrollment == EnrollmentStatus.SUBSCRIBED)
                 CourseDetailContent(
                     data = data,
                     onLessonPlay = { lessonId ->
-                        if (data.enrollment == EnrollmentStatus.SUBSCRIBED) {
+                        if (hasAccess) {
                             onLessonClick(courseId, lessonId)
+                        } else if (paid) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    context.getString(R.string.course_need_buy)
+                                )
+                            }
                         } else {
                             scope.launch { snackbarHostState.showSnackbar(needSubscribeText) }
                         }
@@ -200,7 +245,43 @@ fun CourseDetailScreen(
             }
         }
     }
+
+    // 模拟支付弹窗
+    payDialog?.let { (title, orderNo) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { payDialog = null },
+            title = { Text(text = stringResource(R.string.courses_pay_title)) },
+            text = {
+                Column {
+                    Text(text = title, style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.courses_pay_amount,
+                            (successData?.detail?.price ?: "0")
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmPay(orderNo) }) {
+                    Text(text = stringResource(R.string.courses_pay_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { payDialog = null }) {
+                    Text(text = stringResource(R.string.courses_pay_cancel))
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    }
 }
+
+
+
 
 @Composable
 private fun CourseDetailTopBar(onBack: () -> Unit, onOpenMore: () -> Unit) {
@@ -246,7 +327,7 @@ private fun CourseDetailContent(
             .verticalScroll(rememberScrollState())
             .padding(bottom = 20.dp)
     ) {
-        CourseCoverBanner(courseId = data.detail.id)
+        CourseCoverBanner(coverUrl = data.detail.coverUrl)
 
         Column(modifier = Modifier.padding(horizontal = 20.dp)) {
             Spacer(modifier = Modifier.height(16.dp))
@@ -270,6 +351,20 @@ private fun CourseDetailContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(modifier = Modifier.width(12.dp))
+                if (data.detail.courseType == "paid") {
+                    Text(
+                        text = stringResource(R.string.courses_price, data.detail.price),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.courses_type_free),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -322,18 +417,18 @@ private fun CourseDetailContent(
                     onLessonPlay = onLessonPlay
                 )
             }
+
+            Spacer(modifier = Modifier.height(20.dp))
+            ReviewSection(
+                courseId = data.detail.id,
+                canReview = data.detail.subscribed || data.detail.buyStatus
+            )
         }
     }
 }
 
 @Composable
-private fun CourseCoverBanner(courseId: String) {
-    val context = LocalContext.current
-    val coverResId = remember(courseId) {
-        val resName = courseId.lowercase().replace(Regex("[^a-z0-9_]"), "_")
-        context.resources.getIdentifier(resName, "drawable", context.packageName)
-    }
-
+private fun CourseCoverBanner(coverUrl: String?) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -345,14 +440,169 @@ private fun CourseCoverBanner(courseId: String) {
                         MaterialTheme.colorScheme.surfaceVariant
                     )
                 )
-            )
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        if (coverResId != 0) {
-            Image(
-                painter = painterResource(coverResId),
+        if (coverUrl.isNullOrBlank()) {
+            Text(
+                text = stringResource(R.string.courses_no_cover),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            SubcomposeAsyncImage(
+                model = coverUrl,
                 contentDescription = stringResource(R.string.courses_cover_desc),
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                error = {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.courses_no_cover),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            )
+        }
+    }
+}
+
+/** 课程评价板块：星级打分 + 评价列表；仅已订阅/已购买可发布。 */
+@Composable
+private fun ReviewSection(courseId: String, canReview: Boolean) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var reviews by remember { mutableStateOf<List<ReviewDto>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var starScore by remember { mutableStateOf(5) }
+    var reviewText by remember { mutableStateOf("") }
+    var submitting by remember { mutableStateOf(false) }
+
+    suspend fun loadReviews() {
+        loading = true
+        runCatching { CommerceRepository.getReviews(courseId) }
+            .onSuccess { reviews = it }
+        loading = false
+    }
+
+    LaunchedEffect(courseId) { loadReviews() }
+
+    Column {
+        SectionTitle(stringResource(R.string.review_section_title))
+        if (loading) {
+            Text(
+                text = stringResource(R.string.review_loading),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else if (reviews.isEmpty()) {
+            Text(
+                text = stringResource(R.string.review_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            reviews.forEach { review -> ReviewItem(review) }
+        }
+
+        if (canReview) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.review_write_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row {
+                (1..5).forEach { star ->
+                    Text(
+                        text = if (star <= starScore) "★" else "☆",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clickable { starScore = star }
+                            .padding(end = 4.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            androidx.compose.material3.OutlinedTextField(
+                value = reviewText,
+                onValueChange = { reviewText = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(text = stringResource(R.string.review_input_hint)) },
+                minLines = 2
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            androidx.compose.material3.Button(
+                onClick = {
+                    if (submitting || reviewText.isBlank()) return@Button
+                    submitting = true
+                    scope.launch {
+                        runCatching {
+                            CommerceRepository.submitReview(courseId, starScore, reviewText.trim())
+                        }.onSuccess {
+                            reviewText = ""
+                            starScore = 5
+                            loadReviews()
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.review_submitted),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }.onFailure {
+                            android.widget.Toast.makeText(
+                                context,
+                                it.message ?: context.getString(R.string.review_failed),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        submitting = false
+                    }
+                },
+                enabled = !submitting && reviewText.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(text = stringResource(R.string.review_submit))
+            }
+        } else {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.review_need_subscribe),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReviewItem(review: ReviewDto) {
+    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = review.studentName.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "★".repeat(review.starScore.coerceIn(1, 5)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        if (!review.content.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = review.content,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
