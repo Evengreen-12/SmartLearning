@@ -26,6 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +53,7 @@ import com.zhixing.smartlearning.ui.components.ZhxOutlinedTextField
 import com.zhixing.smartlearning.ui.components.ZhxPasswordField
 import com.zhixing.smartlearning.ui.components.ZhxPrimaryButton
 import com.zhixing.smartlearning.ui.components.ZhxRoleSwitchHint
+import com.zhixing.smartlearning.ui.components.ServerSettingsDialog
 
 /**
  * 登录页：白色底 + 浅蓝装饰，整体垂直居中。
@@ -64,6 +68,7 @@ fun LoginScreen(
     viewModel: LoginViewModel = viewModel { LoginViewModel() }
 ) {
     val state by viewModel.uiState.collectAsState()
+    var showServerSettings by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.loginRole) {
         state.loginRole?.let(onLoginSuccess)
@@ -166,7 +171,24 @@ fun LoginScreen(
                 actionText = stringResource(R.string.link_go_register),
                 onClick = onRegisterClick
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 服务器设置入口：真机连接局域网后端时无需重新打包
+            Text(
+                text = stringResource(R.string.login_server_settings),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { showServerSettings = true }
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            )
         }
+    }
+
+    if (showServerSettings) {
+        ServerSettingsDialog(onDismiss = { showServerSettings = false })
     }
 }
 

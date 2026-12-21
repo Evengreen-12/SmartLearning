@@ -1,9 +1,9 @@
 package com.zhixing.smartlearning.data.remote
 
 import android.content.Context
-import com.zhixing.smartlearning.BuildConfig
 import com.zhixing.smartlearning.data.auth.AuthServiceLocator
 import com.zhixing.smartlearning.data.network.ApiClientFactory
+import com.zhixing.smartlearning.data.settings.ServerConfig
 
 /**
  * 学生端业务接口定位器：在认证依赖就绪后构建 [StudentApi]。
@@ -29,16 +29,25 @@ object StudentServiceLocator {
         synchronized(this) {
             if (apiImpl != null) return
             AuthServiceLocator.init(context)
+            val baseUrl = ServerConfig.apiBaseUrl
             apiImpl = ApiClientFactory.buildService(
-                BuildConfig.API_BASE_URL,
+                baseUrl,
                 AuthServiceLocator.sessionManager,
                 StudentApi::class.java
             )
             teacherApiImpl = ApiClientFactory.buildService(
-                BuildConfig.API_BASE_URL,
+                baseUrl,
                 AuthServiceLocator.sessionManager,
                 TeacherApi::class.java
             )
+        }
+    }
+
+    /** 服务器地址变更后释放旧实例，等待 [init] 用新地址重建。 */
+    fun reset() {
+        synchronized(this) {
+            apiImpl = null
+            teacherApiImpl = null
         }
     }
 }

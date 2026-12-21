@@ -1,11 +1,11 @@
 package com.zhixing.smartlearning.data.auth
 
 import android.content.Context
-import com.zhixing.smartlearning.BuildConfig
 import com.zhixing.smartlearning.data.auth.remote.RemoteAuthRepository
 import com.zhixing.smartlearning.data.network.ApiClientFactory
 import com.zhixing.smartlearning.data.session.EncryptedSessionStore
 import com.zhixing.smartlearning.data.session.SessionManager
+import com.zhixing.smartlearning.data.settings.ServerConfig
 
 /**
  * 轻量服务定位器：在 [SmartLearningApp] 启动时初始化真实网络实现。
@@ -25,20 +25,28 @@ object AuthServiceLocator {
     val sessionManager: SessionManager
         get() = checkNotNull(sessionManagerImpl) { "AuthServiceLocator 尚未初始化" }
 
-    /** 幂等初始化；生产环境使用 BuildConfig 中的 Base URL。 */
+    /** 幂等初始化；生产环境使用 [ServerConfig] 中的运行期地址（默认来自 BuildConfig）。 */
     fun init(context: Context) {
-        if (sessionManagerImpl != null) return
+        if (authRepositoryImpl != null) return
         synchronized(this) {
-            if (sessionManagerImpl != null) return
-            val baseUrl = BuildConfig.API_BASE_URL
-            val sessionManager = SessionManager(
+            if (authRepositoryImpl != null) return
+            val baseUrl = ServerConfig.apiBaseUrl
+            // 复用同一个 SessionManager：切换服务器后登录页写入的令牌，
+            // 业务接口必须能立即读到，不能各持一份实例。
+            val sessionManager = sessionManagerImpl ?: SessionManager(
                 EncryptedSessionStore(context.applicationContext),
                 serverOrigin = baseUrl
-            )
+            ).also { sessionManagerImpl = it }
+            sessionManager.updateServerOrigin(baseUrl)
             val api = ApiClientFactory.build(baseUrl, sessionManager)
-            val repository = RemoteAuthRepository(api, sessionManager)
-            sessionManagerImpl = sessionManager
-            authRepositoryImpl = repository
+            authRepositoryImpl = RemoteAuthRepository(api, sessionManager)
+        }
+    }
+
+    /** 服务器地址变更后释放旧仓储（会话管理器保留），等待 [init] 用新地址重建。 */
+    fun reset() {
+        synchronized(this) {
+            authRepositoryImpl = null
         }
     }
 }

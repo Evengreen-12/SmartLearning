@@ -1,9 +1,9 @@
 package com.zhixing.smartlearning.data.live
 
 import com.google.gson.Gson
-import com.zhixing.smartlearning.BuildConfig
 import com.zhixing.smartlearning.data.auth.AuthServiceLocator
 import com.zhixing.smartlearning.data.network.AuthHeaderInterceptor
+import com.zhixing.smartlearning.data.settings.ServerConfig
 import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
 import retrofit2.HttpException
@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * 直播后端数据仓库：复用认证后端的 access_token（AuthHeaderInterceptor）。
- * Base URL 来自 BuildConfig.LIVE_API_BASE_URL（默认 http://10.0.2.2:8081/）。
+ * Base URL 来自 [ServerConfig.liveBaseUrl]（默认 http://10.0.2.2:8081/，可在登录页「服务器设置」中修改）。
  */
 object LiveRepository {
 
@@ -29,7 +29,27 @@ object LiveRepository {
             .build()
     }
 
-    private val api: LiveApi by lazy {
+    @Volatile
+    private var cachedBaseUrl: String? = null
+
+    @Volatile
+    private var cachedApi: LiveApi? = null
+
+    /** 地址变更后自动重建（配置存于 [ServerConfig]，切换后无需重启进程）。 */
+    private val api: LiveApi
+        get() {
+            val baseUrl = ServerConfig.liveBaseUrl
+            cachedApi?.let { if (cachedBaseUrl == baseUrl) return it }
+            synchronized(this) {
+                cachedApi?.let { if (cachedBaseUrl == baseUrl) return it }
+                val built = buildApi(baseUrl)
+                cachedBaseUrl = baseUrl
+                cachedApi = built
+                return built
+            }
+        }
+
+    private fun buildApi(baseUrl: String): LiveApi {
         val client = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
@@ -37,12 +57,20 @@ object LiveRepository {
             .callTimeout(30, TimeUnit.SECONDS)
             .addInterceptor(AuthHeaderInterceptor(AuthServiceLocator.sessionManager))
             .build()
-        Retrofit.Builder()
-            .baseUrl(BuildConfig.LIVE_API_BASE_URL)
+        return Retrofit.Builder()
+            .baseUrl(baseUrl)
             .client(client)
             .addConverterFactory(GsonConverterFactory.create(gson))
             .build()
             .create(LiveApi::class.java)
+    }
+
+    /** 服务器地址变更后释放缓存实例。 */
+    fun reset() {
+        synchronized(this) {
+            cachedApi = null
+            cachedBaseUrl = null
+        }
     }
 
     suspend fun getRooms(courseId: String? = null): Result<List<LiveRoomDto>> =
@@ -72,7 +100,7 @@ object LiveRepository {
     /** 建立直播间弹幕 WebSocket 连接（自动重连，需在页面销毁时调用 close()）。 */
     fun openChatSocket(roomId: String, listener: LiveChatSocket.Listener): LiveChatSocket {
         val socket = LiveChatSocket(
-            url = LiveChatSocket.buildUrl(BuildConfig.LIVE_API_BASE_URL, roomId),
+            url = LiveChatSocket.buildUrl(ServerConfig.liveBaseUrl, roomId),
             client = chatClient,
             gson = gson,
             listener = listener

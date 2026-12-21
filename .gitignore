@@ -28,6 +28,16 @@ __pycache__/
 *.jks
 *.keystore
 key.properties
+keystore.properties
+# 后端真实配置（含数据库密码 / SMTP 授权码 / JWT 密钥 / Zego 服务端密钥）
+server-live/config/application.properties
+server-live/src/main/resources/application.properties
+**/local.properties
+
+# 构建产物与交付目录
+*.apk
+*.aab
+release/
 
 # Local files
 .vscode/

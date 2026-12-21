@@ -4,7 +4,10 @@ import com.google.gson.Gson
 import com.zhixing.smartlearning.data.auth.remote.AuthApi
 import com.zhixing.smartlearning.data.auth.remote.TokenResponseDto
 import com.zhixing.smartlearning.data.session.SessionManager
+import com.zhixing.smartlearning.data.settings.ServerConfig
 import okhttp3.Authenticator
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -41,8 +44,11 @@ object ApiClientFactory {
             .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            // 运行期服务器地址热切换：即使客户端是在旧地址下创建的，
+            // 每个请求也会被改写到当前地址，避免切换后仍请求旧服务器。
+            .addInterceptor(DynamicBaseUrlInterceptor())
             .addInterceptor(AuthHeaderInterceptor(sessionManager))
-            .authenticator(TokenRefreshAuthenticator(baseUrl, sessionManager))
+            .authenticator(TokenRefreshAuthenticator(sessionManager))
             .build()
 
         return Retrofit.Builder()
@@ -54,11 +60,35 @@ object ApiClientFactory {
     }
 
     /**
+     * 把请求的 scheme/host/port 改写为当前 [ServerConfig.apiBaseUrl]。
+     * Retrofit 已按 base URL 拼好 path，这里只换服务器位置，不改路径。
+     */
+    private class DynamicBaseUrlInterceptor : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            val base = ServerConfig.apiBaseUrl.toHttpUrlOrNull()
+                ?: return chain.proceed(request)
+            val current = request.url
+            if (current.scheme == base.scheme &&
+                current.host == base.host &&
+                current.port == base.port
+            ) {
+                return chain.proceed(request)
+            }
+            val rewritten = current.newBuilder()
+                .scheme(base.scheme)
+                .host(base.host)
+                .port(base.port)
+                .build()
+            return chain.proceed(request.newBuilder().url(rewritten).build())
+        }
+    }
+
+    /**
      * 401 续期器。单飞语义：拿不到锁或发现令牌已被其他线程刷新时，
      * 直接用最新令牌重试，避免旧 Refresh Token 被并发重复使用。
      */
     private class TokenRefreshAuthenticator(
-        private val baseUrl: String,
         private val sessionManager: SessionManager
     ) : Authenticator {
 
@@ -102,7 +132,7 @@ object ApiClientFactory {
             val body = "{\"refresh_token\":\"$refreshToken\"}"
                 .toRequestBody(JSON_MEDIA_TYPE)
             val request = Request.Builder()
-                .url(baseUrl + REFRESH_PATH)
+                .url(ServerConfig.apiBaseUrl + REFRESH_PATH)
                 .post(body)
                 .build()
             client.newCall(request).execute().use { response ->

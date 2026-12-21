@@ -16,8 +16,12 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class SessionManager(
     private val store: SessionStore,
-    private val serverOrigin: String? = null
+    serverOrigin: String? = null
 ) {
+
+    /** 当前后端地址；切换服务器时由 [updateServerOrigin] 更新，不需要新建实例。 */
+    @Volatile
+    private var serverOrigin: String? = serverOrigin
 
     private val _session = MutableStateFlow<AuthSession?>(null)
     val session: StateFlow<AuthSession?> = _session.asStateFlow()
@@ -55,5 +59,13 @@ class SessionManager(
         cached = null
         _session.value = null
         store.clear()
+    }
+
+    /**
+     * 切换后端后更新会话归属地址。
+     * 保留同一个 [SessionManager] 实例，保证登录页与业务页面共用同一份令牌状态。
+     */
+    fun updateServerOrigin(origin: String) {
+        serverOrigin = origin
     }
 }

@@ -197,7 +197,7 @@ internal fun ProgressDto.toProgress(): LessonProgress = LessonProgress(
 internal fun resolvePlayableUrl(url: String): String {
     if (url.isBlank()) return url
     if (url.startsWith("http://") || url.startsWith("https://")) return url
-    return com.zhixing.smartlearning.BuildConfig.API_BASE_URL.trimEnd('/') +
+    return com.zhixing.smartlearning.data.settings.ServerConfig.apiBaseUrl.trimEnd('/') +
         "/" + url.trimStart('/')
 }
 
