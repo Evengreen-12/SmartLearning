@@ -69,9 +69,6 @@ interface TeacherApi {
     ): TeacherVideoDto
 
     // ---- 资料 ----
-    @POST("api/v1/teacher/resources")
-    suspend fun createResource(@Body body: TeacherResourceRequest): IdDto
-
     @Multipart
     @POST("api/v1/teacher/resources/upload")
     suspend fun uploadResource(
@@ -227,16 +224,6 @@ data class TeacherLessonRequest(
 
 data class MoveRequest(
     @SerializedName("direction") val direction: String
-)
-
-data class TeacherResourceRequest(
-    @SerializedName("course_id") val courseId: Long,
-    @SerializedName("lesson_id") val lessonId: Long? = null,
-    @SerializedName("title") val title: String,
-    @SerializedName("file_url") val fileUrl: String,
-    @SerializedName("file_type") val fileType: String,
-    @SerializedName("size_bytes") val sizeBytes: Long = 0,
-    @SerializedName("required") val required: Boolean = false
 )
 
 data class IdDto(

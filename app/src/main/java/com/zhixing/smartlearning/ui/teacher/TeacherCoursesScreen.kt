@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
 import com.zhixing.smartlearning.data.repository.TeacherCourseRepository
+import com.zhixing.smartlearning.data.model.CourseLevel
 import com.zhixing.smartlearning.data.model.TeacherCourse
 import com.zhixing.smartlearning.data.model.TeacherCourseStatus
 import com.zhixing.smartlearning.ui.components.PageState
@@ -384,17 +385,26 @@ private fun CourseEditDialog(
     var title by remember { mutableStateOf(initial?.title.orEmpty()) }
     var description by remember { mutableStateOf(initial?.description.orEmpty()) }
     var coverUrl by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(initial?.category ?: "编程开发") }
-    var level by remember { mutableStateOf(initial?.level ?: "入门") }
+    // 分类来自后端 /course-categories；加载失败时退回占位项，仍可提交到已缓存分类
+    var categories by remember { mutableStateOf(emptyList<String>()) }
+    var category by remember { mutableStateOf(initial?.category.orEmpty()) }
+    var level by remember {
+        mutableStateOf(initial?.level?.takeIf { it in CourseLevel.labels } ?: CourseLevel.labels[1])
+    }
     var error by remember { mutableStateOf<String?>(null) }
-    val categories = listOf("编程开发", "设计", "数学", "英语", "考研")
-    val levels = listOf("入门", "中级", "进阶")
+    val levels = CourseLevel.labels
+
+    LaunchedEffect(Unit) {
+        categories = runCatching { TeacherCourseRepository.categoryNames() }.getOrDefault(emptyList())
+        if (category.isBlank()) category = categories.firstOrNull().orEmpty()
+    }
 
     fun validate(): Boolean {
         error = when {
             title.trim().isEmpty() -> "请输入课程名称"
             title.trim().length > 30 -> "课程名称不能超过 30 个字符"
             description.trim().isEmpty() -> "请输入课程简介"
+            category.isBlank() -> "请选择课程分类"
             else -> null
         }
         return error == null
@@ -441,6 +451,15 @@ private fun CourseEditDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (categories.isEmpty()) {
+                        item {
+                            Text(
+                                text = "分类加载失败，请关闭弹窗后重试",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                     items(categories) { item ->
                         FilterChip(
                             selected = category == item,

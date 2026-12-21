@@ -72,7 +72,6 @@ fun SettingsScreen(
     var documentDialog by remember { mutableStateOf<DocumentDialog?>(null) }
 
     val cacheClearedText = stringResource(R.string.settings_cache_cleared)
-    val versionLatestText = stringResource(R.string.settings_version_latest)
     val privacyTitle = stringResource(R.string.settings_privacy_policy)
     val privacyContent = stringResource(R.string.settings_privacy_content)
     val agreementTitle = stringResource(R.string.settings_user_agreement)
@@ -136,9 +135,8 @@ fun SettingsScreen(
                     SettingsRow(
                         icon = Icons.Outlined.Info,
                         label = stringResource(R.string.settings_version),
-                        onClick = {
-                            scope.launch { snackbarHostState.showSnackbar(versionLatestText) }
-                        },
+                        // 仅展示当前安装版本，不做“检查更新”提示（后端未提供更新检查接口）
+                        onClick = null,
                         trailing = {
                             Text(
                                 text = "v${BuildConfig.VERSION_NAME}",

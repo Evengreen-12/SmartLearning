@@ -78,7 +78,7 @@ import java.util.Locale
 
 /**
  * 学生端首页：问候栏、学习统计、继续学习、学习待办、最新公告、猜你喜欢、悬浮 AI 助教。
- * 数据来自本地假数据 [HomeRepository]，后续替换为真实接口。
+ * 数据全部来自后端 `/home` 聚合接口（经 [HomeRepository] 映射），无本地假数据。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

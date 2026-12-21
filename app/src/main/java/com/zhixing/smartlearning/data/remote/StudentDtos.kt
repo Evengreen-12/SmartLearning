@@ -101,10 +101,6 @@ data class RecommendationDto(
     @SerializedName("reason") val reason: String? = null
 )
 
-data class RecommendationListDto(
-    @SerializedName("items") val items: List<RecommendationDto> = emptyList()
-)
-
 data class MaterialDto(
     @SerializedName("id") val id: Long,
     @SerializedName("name") val name: String? = null,
@@ -383,11 +379,6 @@ data class CreateReplyRequest(
     @SerializedName("content") val content: String
 )
 
-data class LikeDto(
-    @SerializedName("like_count") val likeCount: Int = 0,
-    @SerializedName("liked") val liked: Boolean = false
-)
-
 data class AnnouncementDto(
     @SerializedName("id") val id: Long,
     @SerializedName("title") val title: String? = null,
@@ -592,10 +583,6 @@ data class UpdateProfileRequest(
     @SerializedName("avatar_url") val avatarUrl: String?
 )
 
-data class UpdateInterestsRequest(
-    @SerializedName("category_ids") val categoryIds: List<Long>
-)
-
 data class FavoriteDto(
     @SerializedName("id") val id: Long,
     @SerializedName("course_id") val courseId: Long,
@@ -686,20 +673,6 @@ data class AiChatResponse(
     @SerializedName("conversation_id") val conversationId: Long,
     @SerializedName("answer") val answer: String? = null,
     @SerializedName("degraded") val degraded: Boolean = false
-)
-
-data class AiMessageDto(
-    @SerializedName("role") val role: String? = null,
-    @SerializedName("content") val content: String? = null,
-    @SerializedName("created_at") val createdAt: String? = null
-)
-
-data class AiConversationDto(
-    @SerializedName("id") val id: Long,
-    @SerializedName("course_id") val courseId: Long? = null,
-    @SerializedName("lesson_id") val lessonId: Long? = null,
-    @SerializedName("title") val title: String? = null,
-    @SerializedName("messages") val messages: List<AiMessageDto> = emptyList()
 )
 
 // ---------------- 电商化：订单 / 评价 / 笔记 ----------------

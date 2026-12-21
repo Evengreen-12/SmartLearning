@@ -29,9 +29,6 @@ interface StudentApi {
         @Query("page_size") pageSize: Int = 6
     ): CoursePageDto
 
-    @GET("api/v1/courses/recommendations")
-    suspend fun recommendations(@Query("limit") limit: Int = 4): RecommendationListDto
-
     @GET("api/v1/courses/{id}")
     suspend fun courseDetail(@Path("id") courseId: Long): CourseDetailDto
 
@@ -105,9 +102,6 @@ interface StudentApi {
     @POST("api/v1/exams/{id}/start")
     suspend fun startExam(@Path("id") examId: Long): AttemptStartDto
 
-    @GET("api/v1/exam-attempts/{id}")
-    suspend fun resumeAttempt(@Path("id") attemptId: Long): AttemptStartDto
-
     @PUT("api/v1/exam-attempts/{id}/answers")
     suspend fun saveAnswers(
         @Path("id") attemptId: Long,
@@ -164,12 +158,6 @@ interface StudentApi {
         @Body body: CreateReplyRequest
     ): ReplyDto
 
-    @POST("api/v1/discussions/{id}/like")
-    suspend fun likeDiscussion(
-        @Query("course_id") courseId: Long,
-        @Path("id") discussionId: Long
-    ): LikeDto
-
     @DELETE("api/v1/discussions/{id}")
     suspend fun deleteDiscussion(
         @Query("course_id") courseId: Long,
@@ -183,9 +171,6 @@ interface StudentApi {
     // ---------------- AI 助教 ----------------
     @POST("api/v1/ai/chat")
     suspend fun aiChat(@Body body: AiChatRequest): AiChatResponse
-
-    @GET("api/v1/ai/conversations/{id}")
-    suspend fun aiConversation(@Path("id") conversationId: Long): AiConversationDto
 
     /** 章节整体 AI 总结（缓存优先） */
     @GET("api/v1/ai/chapters/{id}/summary")
@@ -230,12 +215,6 @@ interface StudentApi {
 
     @PUT("api/v1/profile")
     suspend fun updateProfile(@Body body: UpdateProfileRequest): ProfileDto
-
-    @GET("api/v1/profile/interests")
-    suspend fun interests(): CategoryListDto
-
-    @PUT("api/v1/profile/interests")
-    suspend fun updateInterests(@Body body: UpdateInterestsRequest): CategoryListDto
 
     // ---------------- 学习资产 ----------------
     @GET("api/v1/assets/favorites")

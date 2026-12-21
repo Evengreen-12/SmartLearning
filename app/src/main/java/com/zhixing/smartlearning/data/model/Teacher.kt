@@ -50,6 +50,32 @@ data class TeacherCourse(
     val chapters: MutableList<TeacherChapter> = mutableListOf()
 )
 
+/**
+ * 课程难度：库中 `difficulty` 为自由文本（存量多为中文，早期少量英文 wire 值）。
+ * 界面统一展示中文标签，提交时也写中文标签，避免新旧数据混用两种取值。
+ */
+object CourseLevel {
+    private val options = listOf(
+        "入门" to "beginner",
+        "中级" to "intermediate",
+        "进阶" to "advanced"
+    )
+
+    /** 下拉可选中文标签 */
+    val labels: List<String> = options.map { it.first }
+
+    /** 存量值 → 中文标签；早期英文 wire 值映射为中文，其余（基础/强化等自由文本）原样展示 */
+    fun labelOf(stored: String?): String {
+        val value = stored?.trim().orEmpty()
+        if (value.isEmpty()) return "未设置"
+        return options.firstOrNull { it.second == value.lowercase() }?.first ?: value
+    }
+
+    /** 提交给后端的难度值：只接受下拉中的中文标签，异常值按“中级”兜底 */
+    fun saveValue(label: String): String =
+        label.trim().takeIf { it in labels } ?: labels[1]
+}
+
 data class TeacherDiscussionReply(
     val id: String,
     val author: String,

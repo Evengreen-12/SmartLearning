@@ -9,9 +9,6 @@ import android.net.Uri
  * 禁止把列表下标当作页面参数，避免数据顺序变化导致详情错位。
  */
 sealed class StudentDestination(val route: String) {
-    /** 学生端独立导航图在根导航中的入口 */
-    data object Graph : StudentDestination("student_graph")
-
     data object Home : StudentDestination("student/home")
     data object Courses : StudentDestination("student/courses")
     data object Study : StudentDestination("student/study")

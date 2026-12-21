@@ -2,6 +2,7 @@ package com.zhixing.smartlearning.data.repository
 
 import com.zhixing.smartlearning.data.auth.AuthServiceLocator
 import com.zhixing.smartlearning.data.model.QuestionType
+import com.zhixing.smartlearning.data.model.CourseLevel
 import com.zhixing.smartlearning.data.model.TeacherChapter
 import com.zhixing.smartlearning.data.model.TeacherCourse
 import com.zhixing.smartlearning.data.model.TeacherCourseStatus
@@ -304,7 +305,7 @@ object TeacherRepository {
         title = title.orEmpty(),
         description = description.orEmpty(),
         category = category?.takeIf { it.isNotBlank() } ?: "未分类",
-        level = level?.takeIf { it.isNotBlank() } ?: "未设置",
+        level = CourseLevel.labelOf(level),
         status = when (status) {
             "published" -> TeacherCourseStatus.PUBLISHED
             "archived" -> TeacherCourseStatus.UNPUBLISHED

@@ -53,7 +53,7 @@ private data class CourseMoreData(
 
 /**
  * 课程「更多」页：集中展示该课程的讨论、作业、考试。
- * 数据目前来自本地假数据，后续分别对接讨论 / 作业 / 考试接口。
+ * 讨论与考试均来自后端接口；作业分类后端暂未提供独立表/接口，Tab 内展示空状态而不是伪造数据。
  */
 @Composable
 fun CourseMoreScreen(

@@ -10,6 +10,14 @@ android {
     compileSdk = 35
     buildToolsVersion = "34.0.0"
 
+    lint {
+        // targetSdk=30 是课程设计要求（目标 Android 11 / 模拟器 API 30），
+        // 不面向 Google Play 上架，因此关闭“目标版本过期”这一商店策略检查。
+        disable += "ExpiredTargetSdkVersion"
+        // 存在未修复的历史告警时只报告不中断，真正的 error 仍会失败
+        abortOnError = true
+    }
+
     defaultConfig {
         applicationId = "com.zhixing.smartlearning"
         // 项目目标版本：Android 11 (API 30)

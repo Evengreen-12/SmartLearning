@@ -66,6 +66,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -125,7 +126,11 @@ private const val REPORT_INTERVAL_SECONDS = 5L
  * - GET /progress（服务端进度，最终标准）-> [LessonRepository.getProgress]
  * - POST /progress（节流上报）-> [LessonRepository.reportProgress]
  * 本地 Room 缓存用于快速展示 / 断点续播，服务端进度为准。
+ *
+ * Media3 的 `DefaultHttpDataSource` / `ProgressiveMediaSource` 仍标记为 `@UnstableApi`，
+ * 本页只使用其稳定行为（自定义请求头 + 逐段加载 MP4），故在入口统一 `@OptIn`。
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun VideoLessonScreen(
     courseId: String,

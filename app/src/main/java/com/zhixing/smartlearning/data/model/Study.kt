@@ -53,7 +53,6 @@ enum class ExamQuestionType(val wireValue: String) {
 
 /**
  * 试题：仅包含作答所需信息，后端不返回正确答案与解析。
- * [correctIndex] 仅为兼容旧本地模拟数据保留，真实数据恒为 -1。
  */
 data class ExamQuestion(
     val id: String,
@@ -63,7 +62,6 @@ data class ExamQuestion(
     val optionKeys: List<String> = emptyList(),
     val score: Int = 0,
     val savedAnswer: String = "",
-    val correctIndex: Int = -1,
     val analysis: String = ""
 )
 

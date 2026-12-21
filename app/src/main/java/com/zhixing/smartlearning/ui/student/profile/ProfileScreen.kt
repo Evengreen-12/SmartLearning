@@ -81,7 +81,7 @@ fun ProfileScreen(
 
     LaunchedEffect(Unit) { load() }
 
-    // 资料编辑保存后，Mock 仓库会更新 profileFlow，个人中心自动刷新
+    // 资料编辑保存成功后回传最新资料，个人中心无需再次请求即可刷新
     LaunchedEffect(updatedProfile) {
         updatedProfile?.let { pageState = PageState.Success(it) }
     }

@@ -11,9 +11,6 @@ import android.net.Uri
  * 详情页统一使用稳定资源 ID 作为路径参数，禁止使用列表下标。
  */
 sealed class TeacherDestination(val route: String) {
-    /** 教师端独立导航图在根导航中的入口 */
-    data object Graph : TeacherDestination("teacher_graph")
-
     data object Workbench : TeacherDestination("teacher/workbench")
     data object Courses : TeacherDestination("teacher/courses")
     data object Teaching : TeacherDestination("teacher/teaching")

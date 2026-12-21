@@ -2,6 +2,7 @@ package com.zhixing.smartlearning.data.repository
 
 import android.content.Context
 import android.net.Uri
+import com.zhixing.smartlearning.data.model.CourseLevel
 import com.zhixing.smartlearning.data.model.TeacherChapter
 import com.zhixing.smartlearning.data.model.TeacherCourse
 import com.zhixing.smartlearning.data.model.TeacherCourseStatus
@@ -50,7 +51,7 @@ object TeacherCourseRepository {
         val id = apiCall {
             teacherApi.createCourse(
                 TeacherCourseRequest(
-                    title, description, categoryIdFor(category), level,
+                    title, description, categoryIdFor(category), CourseLevel.saveValue(level),
                     coverUrl?.takeIf { it.isNotBlank() }
                 )
             )
@@ -70,7 +71,7 @@ object TeacherCourseRepository {
         apiCall {
             teacherApi.updateCourse(
                 courseId.toRemoteId(),
-                TeacherCourseRequest(title, description, categoryIdFor(category), level)
+                TeacherCourseRequest(title, description, categoryIdFor(category), CourseLevel.saveValue(level))
             )
         }
     }
@@ -202,19 +203,22 @@ object TeacherCourseRepository {
     }
 
     /** 课程分类名 → 分类 ID（分类来自后端 /course-categories，首次使用时加载并缓存）。 */
-    private suspend fun categoryIdFor(name: String): Long? {
-        val map = categoryIds ?: apiCall { studentApi.courseCategories() }
+    private suspend fun categoryIdFor(name: String): Long? = loadedCategories()[name]
+
+    /** 课程分类列表（真实后端分类，供编辑弹窗下拉使用）。 */
+    suspend fun categoryNames(): List<String> = loadedCategories().keys.toList()
+
+    private suspend fun loadedCategories(): Map<String, Long> =
+        categoryIds ?: apiCall { studentApi.courseCategories() }
             .items.associate { it.name to it.id }
             .also { categoryIds = it }
-        return map[name]
-    }
 
     private fun TeacherCourseDto.toTeacherCourse(): TeacherCourse = TeacherCourse(
         id = id.toString(),
         title = title.orEmpty(),
         description = description.orEmpty(),
         category = category?.takeIf { it.isNotBlank() } ?: "未分类",
-        level = level?.takeIf { it.isNotBlank() } ?: "未设置",
+        level = CourseLevel.labelOf(level),
         status = toStatus(status),
         studentCount = studentCount,
         updatedAt = updatedAt.orEmpty()
@@ -225,7 +229,7 @@ object TeacherCourseRepository {
         title = title.orEmpty(),
         description = description.orEmpty(),
         category = category?.takeIf { it.isNotBlank() } ?: "未分类",
-        level = level?.takeIf { it.isNotBlank() } ?: "未设置",
+        level = CourseLevel.labelOf(level),
         status = toStatus(status),
         studentCount = studentCount,
         updatedAt = updatedAt.orEmpty(),
