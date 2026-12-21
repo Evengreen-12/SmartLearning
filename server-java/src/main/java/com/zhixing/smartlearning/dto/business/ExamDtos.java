@@ -96,7 +96,7 @@ public final class ExamDtos {
     public record WrongQuestionListDto(List<WrongQuestionDto> items) {
     }
 
-    public record GradeItemRequest(Long answerId, Integer score) {
+    public record GradeItemRequest(Long answerId, Long questionId, Integer score) {
     }
 
     public record GradeRequest(List<GradeItemRequest> answers, Boolean releaseResult) {

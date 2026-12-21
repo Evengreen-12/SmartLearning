@@ -170,6 +170,12 @@ interface StudentApi {
         @Path("id") discussionId: Long
     ): LikeDto
 
+    @DELETE("api/v1/discussions/{id}")
+    suspend fun deleteDiscussion(
+        @Query("course_id") courseId: Long,
+        @Path("id") discussionId: Long
+    ): MessageDto
+
     // ---------------- 直播 ----------------
     @GET("api/v1/live-sessions")
     suspend fun liveSessions(@Query("course_id") courseId: Long? = null): LiveSessionListDto

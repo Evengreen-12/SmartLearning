@@ -29,7 +29,7 @@ public final class TeacherDtos {
 
     public record CreateQuestionRequest(Long courseId, String questionType, String stem,
                                         String analysis, String knowledgeTag, Integer score,
-                                        List<QuestionOptionRequest> options) {
+                                        String answerKey, List<QuestionOptionRequest> options) {
     }
 
     public record QuestionOptionRequest(String key, String content, Boolean correct) {
@@ -37,7 +37,8 @@ public final class TeacherDtos {
 
     public record CreateExamRequest(Long courseId, String title, String description, String examType,
                                     Integer durationMinutes, Integer totalScore, Integer passScore,
-                                    Integer maxAttempts, List<ExamQuestionRequest> questions) {
+                                    Integer maxAttempts, String startAt, String endAt,
+                                    List<ExamQuestionRequest> questions) {
     }
 
     public record ExamQuestionRequest(Long questionId, Integer score, Integer sortOrder) {
@@ -89,5 +90,63 @@ public final class TeacherDtos {
     }
 
     public record IdDto(long id) {
+    }
+
+    // ================= 教师端查询/管理接口（真实数据） =================
+
+    public record DashboardDto(String teacherName, int courseCount, int publishedCount,
+                               int studentCount, int examCount, int liveCount,
+                               int pendingDiscussionCount, List<TeacherCourseDto> recentCourses,
+                               List<TeacherDiscussionDto> pendingDiscussions) {
+    }
+
+    public record QuestionOptionDto(String key, String content, boolean correct) {
+    }
+
+    public record TeacherQuestionDto(long id, long courseId, String courseTitle, String questionType,
+                                     String stem, List<QuestionOptionDto> options, String answerKey,
+                                     String explanation, String knowledgeTag, int score,
+                                     boolean enabled) {
+    }
+
+    public record TeacherQuestionListDto(List<TeacherQuestionDto> items) {
+    }
+
+    public record TeacherExamAttemptDto(long id, long examId, long studentId, String studentName,
+                                        String status, Integer score, Integer objectiveScore,
+                                        Integer subjectiveScore, boolean graded,
+                                        String submittedAt, int durationMinutes) {
+    }
+
+    public record TeacherExamDto(long id, String title, long courseId, String courseTitle,
+                                 String examType, int durationMinutes, int totalScore,
+                                 int passScore, int maxAttempts, String status,
+                                 boolean resultReleased, String startAt, String endAt,
+                                 int questionCount, List<String> questionIds,
+                                 List<TeacherExamAttemptDto> attempts) {
+    }
+
+    public record TeacherExamListDto(List<TeacherExamDto> items) {
+    }
+
+    public record TeacherStudentDto(long id, String name, String username, long courseId,
+                                    String courseTitle, int progressPercent, String lastStudyText,
+                                    int averageScore, int examCount, int completedLessons,
+                                    int totalLessons) {
+    }
+
+    public record TeacherStudentListDto(List<TeacherStudentDto> items) {
+    }
+
+    public record TeacherDiscussionReplyDto(long id, String author, String content,
+                                            String createdAt, boolean teacher) {
+    }
+
+    public record TeacherDiscussionDto(long id, long courseId, String courseTitle, String author,
+                                       String category, String createdAt, String content,
+                                       String status, List<TeacherDiscussionReplyDto> replies) {
+    }
+
+    public record TeacherDiscussionListDto(List<TeacherDiscussionDto> items) {
     }
 }

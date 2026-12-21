@@ -50,8 +50,8 @@ import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.BuildConfig
 import com.zhixing.smartlearning.R
 import com.zhixing.smartlearning.data.local.AppDatabase
-import com.zhixing.smartlearning.data.mock.MockSettingsRepository
-import com.zhixing.smartlearning.data.mock.MockTeacherRepository
+import com.zhixing.smartlearning.data.settings.AppPreferences
+import com.zhixing.smartlearning.data.repository.TeacherRepository
 import com.zhixing.smartlearning.data.model.TeacherProfile
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
@@ -67,8 +67,8 @@ fun TeacherCenterScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val updatedProfile by MockTeacherRepository.profileFlow.collectAsState()
-    val notificationsEnabled by MockSettingsRepository.notificationsEnabled.collectAsState()
+    val updatedProfile by TeacherRepository.profileFlow.collectAsState()
+    val notificationsEnabled by AppPreferences.notificationsEnabled.collectAsState()
     var pageState by remember { mutableStateOf<PageState<TeacherProfile>>(PageState.Loading) }
     var showEdit by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -76,7 +76,7 @@ fun TeacherCenterScreen(
 
     suspend fun load() {
         try {
-            pageState = PageState.Success(MockTeacherRepository.loadProfile())
+            pageState = PageState.Success(TeacherRepository.loadProfile())
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
         }
@@ -176,7 +176,7 @@ fun TeacherCenterScreen(
                         )
                         Switch(
                             checked = notificationsEnabled,
-                            onCheckedChange = { MockSettingsRepository.setNotificationsEnabled(it) }
+                            onCheckedChange = { AppPreferences.setNotificationsEnabled(it) }
                         )
                     }
                     HorizontalDivider(
@@ -288,7 +288,7 @@ fun TeacherCenterScreen(
                 onDismiss = { showEdit = false },
                 onSave = { name, email, avatarUri ->
                     scope.launch {
-                        MockTeacherRepository.updateProfile(name, email, avatarUri)
+                        TeacherRepository.updateProfile(name, email, avatarUri)
                         showEdit = false
                         load()
                     }
@@ -400,3 +400,4 @@ private fun TeacherProfileEditDialog(
         containerColor = MaterialTheme.colorScheme.surface
     )
 }
+

@@ -43,7 +43,7 @@ import com.zhixing.smartlearning.data.auth.AuthServiceLocator
 import com.zhixing.smartlearning.data.live.LiveRepository
 import com.zhixing.smartlearning.data.live.LiveRoomDto
 import com.zhixing.smartlearning.data.live.toChatMessage
-import com.zhixing.smartlearning.data.mock.MockTeacherRepository
+import com.zhixing.smartlearning.data.repository.TeacherRepository
 import com.zhixing.smartlearning.data.model.LiveChatMessage
 import com.zhixing.smartlearning.data.model.TeacherCourse
 import com.zhixing.smartlearning.ui.components.PageState
@@ -78,7 +78,7 @@ fun TeacherLiveManageScreen(
         if (showLoading) pageState = PageState.Loading
         try {
             val rooms = LiveRepository.getRooms().getOrThrow()
-            val courses = MockTeacherRepository.getCourses()
+            val courses = TeacherRepository.getCourses()
             pageState = PageState.Success(LiveManageData(rooms, courses))
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)

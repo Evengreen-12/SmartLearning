@@ -88,7 +88,9 @@ data class TeacherDashboard(
 enum class QuestionType(val label: String) {
     SINGLE("单选题"),
     MULTIPLE("多选题"),
-    JUDGE("判断题")
+    JUDGE("判断题"),
+    BLANK("填空题"),
+    SHORT("简答题")
 }
 
 data class TeacherQuestion(
@@ -101,7 +103,8 @@ data class TeacherQuestion(
     val answerKey: String,
     val explanation: String,
     val knowledgeTag: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val score: Int = 5
 )
 
 data class TeacherExamAttempt(
@@ -110,7 +113,11 @@ data class TeacherExamAttempt(
     val score: Int,
     val totalScore: Int,
     val submittedAt: String,
-    val durationMinutes: Int
+    val durationMinutes: Int,
+    /** 客观题已得分（服务端判分）。 */
+    val objectiveScore: Int = 0,
+    /** 是否已批阅完成；未批阅时总分尚未确定。 */
+    val graded: Boolean = true
 )
 
 enum class TeacherExamStatus(val label: String) {

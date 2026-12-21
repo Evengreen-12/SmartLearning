@@ -48,7 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zhixing.smartlearning.data.mock.MockTeacherRepository
+import com.zhixing.smartlearning.data.repository.TeacherRepository
 import com.zhixing.smartlearning.data.model.TeacherDashboard
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
@@ -72,14 +72,14 @@ fun TeacherWorkbenchScreen(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    val profile by MockTeacherRepository.profileFlow.collectAsState()
+    val profile by TeacherRepository.profileFlow.collectAsState()
     var pageState by remember { mutableStateOf<PageState<TeacherDashboard>>(PageState.Loading) }
     var isRefreshing by remember { mutableStateOf(false) }
 
     suspend fun load(showLoading: Boolean = true) {
         if (showLoading) pageState = PageState.Loading
         try {
-            pageState = PageState.Success(MockTeacherRepository.getDashboard())
+            pageState = PageState.Success(TeacherRepository.getDashboard())
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
         }

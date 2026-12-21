@@ -79,7 +79,8 @@ public final class Tx {
         if (isDuplicateKey(e)) {
             return new DuplicateKeyException(e);
         }
-        LOG.log(Level.WARNING, "数据库访问失败: {0}", e.getClass().getName());
+        LOG.log(Level.WARNING, "数据库访问失败: {0} [{1}] {2}",
+                new Object[]{e.getClass().getSimpleName(), e.getSQLState(), e.getMessage()});
         return ApiException.internal();
     }
 

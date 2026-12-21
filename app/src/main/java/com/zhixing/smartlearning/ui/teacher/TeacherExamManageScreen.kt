@@ -41,7 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zhixing.smartlearning.data.mock.MockTeacherRepository
+import com.zhixing.smartlearning.data.repository.TeacherRepository
 import com.zhixing.smartlearning.data.model.TeacherCourse
 import com.zhixing.smartlearning.data.model.TeacherExam
 import com.zhixing.smartlearning.data.model.TeacherExamStatus
@@ -69,13 +69,14 @@ fun TeacherExamManageScreen(
     var showCreate by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var attemptsExamId by remember { mutableStateOf<String?>(null) }
+    var gradingAttemptId by remember { mutableStateOf<String?>(null) }
     var unpublishTarget by remember { mutableStateOf<TeacherExam?>(null) }
 
     suspend fun load() {
         try {
-            val exams = MockTeacherRepository.getExams()
-            val courses = MockTeacherRepository.getCourses()
-            val questions = MockTeacherRepository.getQuestions()
+            val exams = TeacherRepository.getExams()
+            val courses = TeacherRepository.getCourses()
+            val questions = TeacherRepository.getQuestions()
             pageState = PageState.Success(ExamManageData(exams, courses, questions))
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
@@ -192,7 +193,7 @@ fun TeacherExamManageScreen(
                                                 TextButton(
                                                     onClick = {
                                                         scope.launch {
-                                                            val ok = MockTeacherRepository.publishExam(exam.id)
+                                                            val ok = TeacherRepository.publishExam(exam.id)
                                                             message = if (ok) null else "发布前请至少选择一道题目"
                                                             load()
                                                         }
@@ -203,6 +204,21 @@ fun TeacherExamManageScreen(
                                             }
 
                                             TeacherExamStatus.PUBLISHED -> {
+                                                if (exam.attempts.isNotEmpty()) {
+                                                    TextButton(onClick = {
+                                                        scope.launch {
+                                                            try {
+                                                                TeacherRepository.releaseExamResult(exam.id)
+                                                                message = null
+                                                            } catch (e: Exception) {
+                                                                message = e.message
+                                                            }
+                                                            load()
+                                                        }
+                                                    }) {
+                                                        Text(text = "发布成绩")
+                                                    }
+                                                }
                                                 TextButton(onClick = { unpublishTarget = exam }) {
                                                     Text(text = "撤回", color = MaterialTheme.colorScheme.error)
                                                 }
@@ -227,7 +243,7 @@ fun TeacherExamManageScreen(
                 onDismiss = { showCreate = false },
                 onSave = { title, courseId, duration, score, questionIds, publishNow ->
                     scope.launch {
-                        MockTeacherRepository.createExam(title, courseId, duration, score, questionIds, publishNow)
+                        TeacherRepository.createExam(title, courseId, duration, score, questionIds, publishNow)
                         showCreate = false
                         load()
                     }
@@ -266,10 +282,18 @@ fun TeacherExamManageScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         Text(
-                                            text = "${attempt.score}/${attempt.totalScore}",
+                                            text = if (attempt.graded) {
+                                                "${attempt.score}/${attempt.totalScore}"
+                                            } else {
+                                                "待批阅 · 客观题 ${attempt.objectiveScore}"
+                                            },
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = if (attempt.graded) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.error
+                                            }
                                         )
                                     }
                                     Text(
@@ -277,6 +301,16 @@ fun TeacherExamManageScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        TextButton(onClick = {
+                                            gradingAttemptId = attempt.id
+                                        }) {
+                                            Text(text = "批阅")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -290,6 +324,17 @@ fun TeacherExamManageScreen(
         }
     }
 
+    gradingAttemptId?.let { attemptId ->
+        TeacherGradeDialog(
+            attemptId = attemptId,
+            onDismiss = { gradingAttemptId = null },
+            onSaved = {
+                gradingAttemptId = null
+                scope.launch { load() }
+            }
+        )
+    }
+
     unpublishTarget?.let { target ->
         ZhxConfirmDialog(
             title = "撤回考试",
@@ -299,7 +344,7 @@ fun TeacherExamManageScreen(
             onConfirm = {
                 unpublishTarget = null
                 scope.launch {
-                    MockTeacherRepository.unpublishExam(target.id)
+                    TeacherRepository.unpublishExam(target.id)
                     load()
                 }
             },

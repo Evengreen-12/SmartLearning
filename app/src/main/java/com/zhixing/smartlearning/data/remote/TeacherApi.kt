@@ -11,6 +11,7 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /** 教师端业务接口，对应 server-java 的 `/api/v1/teacher/...` 路由。 */
 interface TeacherApi {
@@ -70,6 +71,68 @@ interface TeacherApi {
         @Part("title") title: RequestBody,
         @Part file: MultipartBody.Part
     ): IdDto
+
+    @DELETE("api/v1/teacher/resources/{id}")
+    suspend fun deleteResource(@Path("id") resourceId: Long): MessageDto
+
+    // ---- 工作台 ----
+    @GET("api/v1/teacher/dashboard")
+    suspend fun dashboard(): TeacherDashboardDto
+
+    // ---- 题库 ----
+    @GET("api/v1/teacher/questions")
+    suspend fun questions(@Query("course_id") courseId: Long? = null): TeacherQuestionListDto
+
+    @POST("api/v1/teacher/questions")
+    suspend fun createQuestion(@Body body: TeacherQuestionRequest): IdDto
+
+    @PUT("api/v1/teacher/questions/{id}")
+    suspend fun updateQuestion(@Path("id") questionId: Long, @Body body: TeacherQuestionRequest): IdDto
+
+    @DELETE("api/v1/teacher/questions/{id}")
+    suspend fun deleteQuestion(@Path("id") questionId: Long): MessageDto
+
+    @POST("api/v1/teacher/questions/{id}/enabled")
+    suspend fun setQuestionEnabled(
+        @Path("id") questionId: Long,
+        @Query("enabled") enabled: Boolean
+    ): MessageDto
+
+    // ---- 考试 ----
+    @GET("api/v1/teacher/exams")
+    suspend fun exams(): TeacherExamListDto
+
+    @GET("api/v1/teacher/exams/{id}")
+    suspend fun exam(@Path("id") examId: Long): TeacherExamDto
+
+    @POST("api/v1/teacher/exams")
+    suspend fun createExam(@Body body: TeacherExamRequest): IdDto
+
+    @POST("api/v1/teacher/exams/{id}/unpublish")
+    suspend fun unpublishExam(@Path("id") examId: Long): MessageDto
+
+    @POST("api/v1/teacher/exams/{id}/publish")
+    suspend fun publishExam(@Path("id") examId: Long): MessageDto
+
+    @POST("api/v1/teacher/exams/{id}/release")
+    suspend fun releaseExamResult(@Path("id") examId: Long): MessageDto
+
+    @GET("api/v1/teacher/attempts/{id}")
+    suspend fun attemptForGrading(@Path("id") attemptId: Long): AttemptResultDto
+
+    @POST("api/v1/teacher/attempts/{id}/grade")
+    suspend fun gradeAttempt(
+        @Path("id") attemptId: Long,
+        @Body body: TeacherGradeRequest
+    ): MessageDto
+
+    // ---- 学生学习情况 ----
+    @GET("api/v1/teacher/students")
+    suspend fun students(@Query("course_id") courseId: Long? = null): TeacherStudentListDto
+
+    // ---- 讨论管理 ----
+    @GET("api/v1/teacher/discussions")
+    suspend fun discussions(@Query("course_id") courseId: Long? = null): TeacherDiscussionListDto
 }
 
 data class TeacherCourseDto(
@@ -156,4 +219,168 @@ data class TeacherResourceRequest(
 
 data class IdDto(
     @SerializedName("id") val id: Long
+)
+
+// ======================= 教师端查询 / 管理 DTO =======================
+
+data class TeacherDashboardDto(
+    @SerializedName("teacher_name") val teacherName: String? = null,
+    @SerializedName("course_count") val courseCount: Int = 0,
+    @SerializedName("published_count") val publishedCount: Int = 0,
+    @SerializedName("student_count") val studentCount: Int = 0,
+    @SerializedName("exam_count") val examCount: Int = 0,
+    @SerializedName("live_count") val liveCount: Int = 0,
+    @SerializedName("pending_discussion_count") val pendingDiscussionCount: Int = 0,
+    @SerializedName("recent_courses") val recentCourses: List<TeacherCourseDto> = emptyList(),
+    @SerializedName("pending_discussions") val pendingDiscussions: List<TeacherDiscussionDto> = emptyList()
+)
+
+data class TeacherQuestionOptionDto(
+    @SerializedName("key") val key: String? = null,
+    @SerializedName("content") val content: String? = null,
+    @SerializedName("correct") val correct: Boolean = false
+)
+
+data class TeacherQuestionDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("course_id") val courseId: Long,
+    @SerializedName("course_title") val courseTitle: String? = null,
+    @SerializedName("question_type") val questionType: String? = null,
+    @SerializedName("stem") val stem: String? = null,
+    @SerializedName("options") val options: List<TeacherQuestionOptionDto> = emptyList(),
+    @SerializedName("answer_key") val answerKey: String? = null,
+    @SerializedName("explanation") val explanation: String? = null,
+    @SerializedName("knowledge_tag") val knowledgeTag: String? = null,
+    @SerializedName("score") val score: Int = 5,
+    @SerializedName("enabled") val enabled: Boolean = true
+)
+
+data class TeacherQuestionListDto(
+    @SerializedName("items") val items: List<TeacherQuestionDto> = emptyList()
+)
+
+data class TeacherQuestionOptionRequest(
+    @SerializedName("key") val key: String,
+    @SerializedName("content") val content: String,
+    @SerializedName("correct") val correct: Boolean
+)
+
+data class TeacherQuestionRequest(
+    @SerializedName("course_id") val courseId: Long,
+    @SerializedName("question_type") val questionType: String,
+    @SerializedName("stem") val stem: String,
+    @SerializedName("analysis") val analysis: String? = null,
+    @SerializedName("knowledge_tag") val knowledgeTag: String? = null,
+    @SerializedName("score") val score: Int = 5,
+    @SerializedName("answer_key") val answerKey: String? = null,
+    @SerializedName("options") val options: List<TeacherQuestionOptionRequest> = emptyList()
+)
+
+data class TeacherExamAttemptDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("exam_id") val examId: Long,
+    @SerializedName("student_id") val studentId: Long,
+    @SerializedName("student_name") val studentName: String? = null,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("score") val score: Int? = null,
+    @SerializedName("objective_score") val objectiveScore: Int? = null,
+    @SerializedName("subjective_score") val subjectiveScore: Int? = null,
+    @SerializedName("graded") val graded: Boolean = false,
+    @SerializedName("submitted_at") val submittedAt: String? = null,
+    @SerializedName("duration_minutes") val durationMinutes: Int = 0
+)
+
+data class TeacherExamDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("course_id") val courseId: Long,
+    @SerializedName("course_title") val courseTitle: String? = null,
+    @SerializedName("exam_type") val examType: String? = null,
+    @SerializedName("duration_minutes") val durationMinutes: Int = 0,
+    @SerializedName("total_score") val totalScore: Int = 0,
+    @SerializedName("pass_score") val passScore: Int = 0,
+    @SerializedName("max_attempts") val maxAttempts: Int = 1,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("result_released") val resultReleased: Boolean = false,
+    @SerializedName("start_at") val startAt: String? = null,
+    @SerializedName("end_at") val endAt: String? = null,
+    @SerializedName("question_count") val questionCount: Int = 0,
+    @SerializedName("question_ids") val questionIds: List<String> = emptyList(),
+    @SerializedName("attempts") val attempts: List<TeacherExamAttemptDto> = emptyList()
+)
+
+data class TeacherExamListDto(
+    @SerializedName("items") val items: List<TeacherExamDto> = emptyList()
+)
+
+data class TeacherExamQuestionRequest(
+    @SerializedName("question_id") val questionId: Long,
+    @SerializedName("score") val score: Int,
+    @SerializedName("sort_order") val sortOrder: Int? = null
+)
+
+data class TeacherExamRequest(
+    @SerializedName("course_id") val courseId: Long,
+    @SerializedName("title") val title: String,
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("exam_type") val examType: String = "formal",
+    @SerializedName("duration_minutes") val durationMinutes: Int = 30,
+    @SerializedName("total_score") val totalScore: Int = 100,
+    @SerializedName("pass_score") val passScore: Int = 60,
+    @SerializedName("max_attempts") val maxAttempts: Int = 1,
+    @SerializedName("start_at") val startAt: String? = null,
+    @SerializedName("end_at") val endAt: String? = null,
+    @SerializedName("questions") val questions: List<TeacherExamQuestionRequest> = emptyList()
+)
+
+data class TeacherStudentDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("username") val username: String? = null,
+    @SerializedName("course_id") val courseId: Long,
+    @SerializedName("course_title") val courseTitle: String? = null,
+    @SerializedName("progress_percent") val progressPercent: Int = 0,
+    @SerializedName("last_study_text") val lastStudyText: String? = null,
+    @SerializedName("average_score") val averageScore: Int = 0,
+    @SerializedName("exam_count") val examCount: Int = 0,
+    @SerializedName("completed_lessons") val completedLessons: Int = 0,
+    @SerializedName("total_lessons") val totalLessons: Int = 0
+)
+
+data class TeacherStudentListDto(
+    @SerializedName("items") val items: List<TeacherStudentDto> = emptyList()
+)
+
+data class TeacherDiscussionReplyDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("author") val author: String? = null,
+    @SerializedName("content") val content: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("teacher") val teacher: Boolean = false
+)
+
+data class TeacherDiscussionDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("course_id") val courseId: Long,
+    @SerializedName("course_title") val courseTitle: String? = null,
+    @SerializedName("author") val author: String? = null,
+    @SerializedName("category") val category: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("content") val content: String? = null,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("replies") val replies: List<TeacherDiscussionReplyDto> = emptyList()
+)
+
+data class TeacherDiscussionListDto(
+    @SerializedName("items") val items: List<TeacherDiscussionDto> = emptyList()
+)
+
+data class TeacherGradeItem(
+    @SerializedName("question_id") val questionId: Long,
+    @SerializedName("score") val score: Int
+)
+
+data class TeacherGradeRequest(
+    @SerializedName("answers") val answers: List<TeacherGradeItem>,
+    @SerializedName("release_result") val releaseResult: Boolean = false
 )

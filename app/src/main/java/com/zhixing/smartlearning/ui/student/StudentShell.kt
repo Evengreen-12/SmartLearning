@@ -192,6 +192,11 @@ fun StudentShell(onLogout: () -> Unit) {
                         navController.navigate(
                             StudentDestination.VideoLesson.createRoute(cid, lessonId)
                         )
+                    },
+                    onOpenExam = { examId ->
+                        navController.navigate(
+                            StudentDestination.StudyExamIntro.createRoute(examId)
+                        )
                     }
                 )
             }

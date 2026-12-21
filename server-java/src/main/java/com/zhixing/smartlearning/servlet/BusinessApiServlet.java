@@ -507,6 +507,61 @@ public class BusinessApiServlet extends BaseJsonServlet {
             ctx.requireTeacher();
             return TeacherService.endLive(ctx.pathLong("id"), ctx.userId());
         });
+
+        // ---------------- 教师端查询管理（工作台 / 题库 / 考试 / 学情 / 讨论 / 直播列表） ----------------
+        get("/api/v1/teacher/dashboard", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.dashboard(ctx.auth.user());
+        });
+        get("/api/v1/teacher/questions", ctx -> {
+            ctx.requireTeacher();
+            return new TeacherDtos.TeacherQuestionListDto(
+                    TeacherService.listQuestions(ctx.userId(), ctx.optionalLongParam("course_id")));
+        });
+        put("/api/v1/teacher/questions/{id}", ctx -> {
+            ctx.requireTeacher();
+            return new TeacherDtos.IdDto(TeacherService.saveQuestion(ctx.auth.user(),
+                    ctx.pathLong("id"), ctx.body(TeacherDtos.CreateQuestionRequest.class)));
+        });
+        delete("/api/v1/teacher/questions/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.deleteQuestion(ctx.pathLong("id"), ctx.userId());
+        });
+        post("/api/v1/teacher/questions/{id}/enabled", ctx -> {
+            ctx.requireTeacher();
+            boolean enabled = !"false".equalsIgnoreCase(ctx.param("enabled"));
+            return TeacherService.setQuestionEnabled(ctx.pathLong("id"), ctx.userId(), enabled);
+        });
+        get("/api/v1/teacher/exams", ctx -> {
+            ctx.requireTeacher();
+            return new TeacherDtos.TeacherExamListDto(TeacherService.listExams(ctx.userId()));
+        });
+        get("/api/v1/teacher/exams/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.getExam(ctx.userId(), ctx.pathLong("id"));
+        });
+        post("/api/v1/teacher/exams/{id}/unpublish", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.unpublishExam(ctx.pathLong("id"), ctx.userId());
+        });
+        get("/api/v1/teacher/students", ctx -> {
+            ctx.requireTeacher();
+            return new TeacherDtos.TeacherStudentListDto(TeacherService.listStudents(ctx.userId(),
+                    ctx.optionalLongParam("course_id")));
+        });
+        get("/api/v1/teacher/discussions", ctx -> {
+            ctx.requireTeacher();
+            return new TeacherDtos.TeacherDiscussionListDto(TeacherService.listDiscussions(
+                    ctx.userId(), ctx.optionalLongParam("course_id")));
+        });
+        get("/api/v1/teacher/live-sessions", ctx -> {
+            ctx.requireTeacher();
+            return new PortalDtos.LiveSessionListDto(TeacherService.lives(ctx.userId()));
+        });
+        delete("/api/v1/teacher/resources/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.deleteResource(ctx.pathLong("id"), ctx.userId());
+        });
     }
 
     private static long requiredCourseId(Ctx ctx) {

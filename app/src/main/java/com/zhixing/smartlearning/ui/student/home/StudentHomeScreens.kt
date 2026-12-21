@@ -128,12 +128,16 @@ fun TodoListScreen(
     }
 }
 
-/** 待办详情页：作业 / 考试 / 视频任务详情，视频任务可直接跳转学习。 */
+/**
+ * 待办详情页：考试任务可直接进入考试介绍页，视频任务可直接跳转学习，
+ * 其余任务提示前往课程查看。数据来自后端待办详情接口。
+ */
 @Composable
 fun TaskDetailScreen(
     taskId: String,
     onBack: () -> Unit,
     onOpenVideo: (courseId: String, lessonId: String) -> Unit,
+    onOpenExam: (examId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -232,13 +236,27 @@ fun TaskDetailScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
 
-                if (todo.type == TodoType.VIDEO && todo.courseId != null && todo.lessonId != null) {
-                    ZhxPrimaryButton(
-                        text = stringResource(R.string.home_todo_detail_action_go_study),
-                        onClick = { onOpenVideo(todo.courseId, todo.lessonId) }
+                when {
+                    todo.type == TodoType.EXAM ->
+                        ZhxPrimaryButton(
+                            text = stringResource(R.string.home_todo_detail_action_go_exam),
+                            onClick = { onOpenExam(todo.id) }
+                        )
+
+                    todo.type == TodoType.VIDEO && todo.courseId != null &&
+                        todo.lessonId != null ->
+                        ZhxPrimaryButton(
+                            text = stringResource(R.string.home_todo_detail_action_go_study),
+                            onClick = { onOpenVideo(todo.courseId, todo.lessonId) }
+                        )
+
+                    todo.type == TodoType.VIDEO && todo.lessonId == null -> Text(
+                        text = stringResource(R.string.home_todo_detail_note_live),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                } else {
-                    Text(
+
+                    else -> Text(
                         text = stringResource(R.string.home_todo_detail_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

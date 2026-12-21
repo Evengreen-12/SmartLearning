@@ -36,7 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.zhixing.smartlearning.data.mock.MockTeacherRepository
+import com.zhixing.smartlearning.data.repository.TeacherRepository
 import com.zhixing.smartlearning.data.model.TeacherStudent
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
@@ -57,7 +57,7 @@ fun TeacherStudentsScreen(
 
     suspend fun load() {
         try {
-            pageState = PageState.Success(MockTeacherRepository.getStudents())
+            pageState = PageState.Success(TeacherRepository.getStudents())
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
         }

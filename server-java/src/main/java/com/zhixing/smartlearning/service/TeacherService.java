@@ -5,6 +5,7 @@ import com.zhixing.smartlearning.dao.CourseDao;
 import com.zhixing.smartlearning.dao.DiscussionDao;
 import com.zhixing.smartlearning.dao.ExamDao;
 import com.zhixing.smartlearning.dao.PortalDao;
+import com.zhixing.smartlearning.dao.TeacherInsightDao;
 import com.zhixing.smartlearning.db.Tx;
 import com.zhixing.smartlearning.dto.business.CourseDtos;
 import com.zhixing.smartlearning.dto.business.ExamDtos;
@@ -370,23 +371,13 @@ public final class TeacherService {
                 || request.stem() == null || request.stem().isBlank()) {
             throw ApiException.validation("题目参数不完整");
         }
-        if (!List.of("single", "multiple", "judge", "blank", "short")
-                .contains(request.questionType())) {
+        if (!QUESTION_TYPES.contains(request.questionType())) {
             throw ApiException.validation("题型不合法");
         }
+        List<TeacherInsightDao.OptionRow> rows = toOptionRows(request);
         List<ExamDao.OptionRow> options = new ArrayList<>();
-        if (request.options() != null) {
-            for (TeacherDtos.QuestionOptionRequest option : request.options()) {
-                if (option == null || option.key() == null || option.content() == null) {
-                    continue;
-                }
-                options.add(new ExamDao.OptionRow(option.key().trim().toUpperCase(),
-                        option.content().trim(), Boolean.TRUE.equals(option.correct())));
-            }
-        }
-        if (List.of("single", "multiple", "judge").contains(request.questionType())
-                && options.size() < 2) {
-            throw ApiException.validation("选择题至少需要两个选项");
+        for (TeacherInsightDao.OptionRow row : rows) {
+            options.add(new ExamDao.OptionRow(row.key(), row.content(), row.correct()));
         }
         return Tx.inTransaction(connection -> ExamDao.insertQuestion(connection, request.courseId(),
                 teacher.id(), request.questionType(), request.stem().trim(), request.analysis(),
@@ -399,6 +390,16 @@ public final class TeacherService {
             throw ApiException.validation("考试参数不完整");
         }
         String type = "practice".equalsIgnoreCase(request.examType()) ? "practice" : "formal";
+        if (request.questions() != null) {
+            java.util.Set<Long> seen = new java.util.HashSet<>();
+            for (TeacherDtos.ExamQuestionRequest item : request.questions()) {
+                if (item != null && item.questionId() != null && !seen.add(item.questionId())) {
+                    throw ApiException.validation("同一道题目不能重复加入考试");
+                }
+            }
+        }
+        LocalDateTime startAt = parseUtc(request.startAt());
+        LocalDateTime endAt = parseUtc(request.endAt());
         return Tx.inTransaction(connection -> {
             long examId = ExamDao.insertExam(connection, request.courseId(), teacherId,
                     request.title().trim(), request.description(), type,
@@ -406,6 +407,9 @@ public final class TeacherService {
                     request.totalScore() == null ? 100 : request.totalScore(),
                     request.passScore() == null ? 60 : request.passScore(),
                     request.maxAttempts() == null ? 1 : request.maxAttempts());
+            if (startAt != null || endAt != null) {
+                TeacherInsightDao.updateExamSchedule(connection, examId, startAt, endAt);
+            }
             if (request.questions() != null) {
                 int index = 1;
                 for (TeacherDtos.ExamQuestionRequest item : request.questions()) {
@@ -479,8 +483,23 @@ public final class TeacherService {
                 throw ApiException.examNotFound();
             }
             CourseDao.requireCourseOwner(connection, exam.courseId(), teacherId);
-            ExamService.gradeAttempt(connection, attemptId,
-                    request == null ? List.of() : request.answers());
+            List<ExamDtos.GradeItemRequest> resolved = new ArrayList<>();
+            if (request != null && request.answers() != null) {
+                for (ExamDtos.GradeItemRequest item : request.answers()) {
+                    if (item == null || item.score() == null) {
+                        continue;
+                    }
+                    Long answerId = item.answerId();
+                    if (answerId == null && item.questionId() != null) {
+                        answerId = findAnswerId(connection, attemptId, item.questionId());
+                    }
+                    if (answerId != null) {
+                        resolved.add(new ExamDtos.GradeItemRequest(answerId, item.questionId(),
+                                item.score()));
+                    }
+                }
+            }
+            ExamService.gradeAttempt(connection, attemptId, resolved);
             if (request != null && Boolean.TRUE.equals(request.releaseResult())) {
                 ExamDao.releaseResult(connection, exam.id(), teacherId);
             }
@@ -566,6 +585,351 @@ public final class TeacherService {
             }
             return result;
         });
+    }
+
+    // ================= 教师端查询接口（工作台 / 题库 / 考试 / 学情 / 讨论） =================
+
+    public static TeacherDtos.DashboardDto dashboard(User teacher) {
+        long teacherId = teacher.id();
+        return Tx.query(connection -> {
+            TeacherInsightDao.DashboardCounts counts =
+                    TeacherInsightDao.dashboardCounts(connection, teacherId);
+            List<TeacherDtos.TeacherCourseDto> recent = new ArrayList<>();
+            for (CourseDao.TeacherCourseRow row : CourseDao.listCoursesByTeacher(connection,
+                    teacherId)) {
+                if (recent.size() >= 3) {
+                    break;
+                }
+                CourseDao.CourseRow course = row.course();
+                recent.add(new TeacherDtos.TeacherCourseDto(course.id(), course.title(),
+                        course.summary(), course.categoryName() == null ? "" : course.categoryName(),
+                        course.categoryId(), course.difficulty() == null ? "" : course.difficulty(),
+                        course.status(), row.studentCount(),
+                        TimeUtil.toDateText(course.updatedAt())));
+            }
+            List<TeacherDtos.TeacherDiscussionDto> pending = new ArrayList<>();
+            for (TeacherInsightDao.DiscussionRow row : TeacherInsightDao.listDiscussions(connection,
+                    teacherId, null)) {
+                if (pending.size() >= 5) {
+                    break;
+                }
+                TeacherDtos.TeacherDiscussionDto dto = toDiscussionDto(connection, row);
+                if ("PENDING".equals(dto.status())) {
+                    pending.add(dto);
+                }
+            }
+            return new TeacherDtos.DashboardDto(
+                    teacher.displayName() == null || teacher.displayName().isBlank()
+                            ? teacher.username() : teacher.displayName(),
+                    counts.courseCount(), counts.publishedCount(), counts.studentCount(),
+                    counts.examCount(), counts.liveCount(), counts.pendingDiscussionCount(),
+                    recent, pending);
+        });
+    }
+
+    public static List<TeacherDtos.TeacherQuestionDto> listQuestions(long teacherId,
+                                                                    Long courseId) {
+        return Tx.query(connection -> {
+            List<TeacherDtos.TeacherQuestionDto> result = new ArrayList<>();
+            for (TeacherInsightDao.QuestionRow row : TeacherInsightDao.listQuestions(connection,
+                    teacherId, courseId)) {
+                result.add(toQuestionDto(connection, row));
+            }
+            return result;
+        });
+    }
+
+    /** 新建或更新题目；questionId 为空表示新建。返回题目 ID。 */
+    public static long saveQuestion(User teacher, Long questionId,
+                                    TeacherDtos.CreateQuestionRequest request) {
+        if (request == null || request.courseId() == null || request.questionType() == null
+                || request.stem() == null || request.stem().isBlank()) {
+            throw ApiException.validation("题目参数不完整");
+        }
+        if (!QUESTION_TYPES.contains(request.questionType())) {
+            throw ApiException.validation("题型不合法");
+        }
+        List<TeacherInsightDao.OptionRow> options = toOptionRows(request);
+        return Tx.inTransaction(connection -> {
+            if (questionId == null) {
+                long courseId = request.courseId();
+                CourseDao.requireCourseOwner(connection, courseId, teacher.id());
+                return ExamDao.insertQuestion(connection, courseId, teacher.id(),
+                        request.questionType(), request.stem().trim(), request.analysis(),
+                        request.knowledgeTag(), request.score() == null ? 5 : request.score(),
+                        options.stream()
+                                .map(o -> new ExamDao.OptionRow(o.key(), o.content(), o.correct()))
+                                .toList());
+            }
+            requireQuestionOwner(connection, questionId, teacher.id());
+            TeacherInsightDao.updateQuestion(connection, questionId, request.questionType(),
+                    request.stem().trim(), request.analysis(), request.knowledgeTag(),
+                    request.score() == null ? 5 : request.score());
+            TeacherInsightDao.replaceOptions(connection, questionId, options);
+            return questionId;
+        });
+    }
+
+    public static CourseDtos.MessageDto deleteQuestion(long questionId, long teacherId) {
+        return Tx.inTransaction(connection -> {
+            requireQuestionOwner(connection, questionId, teacherId);
+            TeacherInsightDao.deleteQuestion(connection, questionId);
+            return new CourseDtos.MessageDto("题目已删除");
+        });
+    }
+
+    public static CourseDtos.MessageDto setQuestionEnabled(long questionId, long teacherId,
+                                                           boolean enabled) {
+        return Tx.inTransaction(connection -> {
+            requireQuestionOwner(connection, questionId, teacherId);
+            TeacherInsightDao.setQuestionEnabled(connection, questionId, enabled);
+            return new CourseDtos.MessageDto(enabled ? "题目已启用" : "题目已停用");
+        });
+    }
+
+    public static List<TeacherDtos.TeacherExamDto> listExams(long teacherId) {
+        return Tx.query(connection -> {
+            List<TeacherDtos.TeacherExamDto> result = new ArrayList<>();
+            for (TeacherInsightDao.ExamRow row : TeacherInsightDao.listExams(connection,
+                    teacherId)) {
+                result.add(toExamDto(connection, row));
+            }
+            return result;
+        });
+    }
+
+    public static TeacherDtos.TeacherExamDto getExam(long teacherId, long examId) {
+        return Tx.query(connection -> {
+            for (TeacherInsightDao.ExamRow row : TeacherInsightDao.listExams(connection,
+                    teacherId)) {
+                if (row.id() == examId) {
+                    return toExamDto(connection, row);
+                }
+            }
+            throw ApiException.examNotFound();
+        });
+    }
+
+    public static CourseDtos.MessageDto unpublishExam(long examId, long teacherId) {
+        return Tx.inTransaction(connection -> {
+            ExamDao.ExamRow exam = ExamDao.findExam(connection, examId);
+            if (exam == null) {
+                throw ApiException.examNotFound();
+            }
+            CourseDao.requireCourseOwner(connection, exam.courseId(), teacherId);
+            TeacherInsightDao.unpublishExam(connection, examId, teacherId);
+            return new CourseDtos.MessageDto("考试已下架");
+        });
+    }
+
+    public static List<TeacherDtos.TeacherStudentDto> listStudents(long teacherId, Long courseId) {
+        return Tx.query(connection -> {
+            List<TeacherDtos.TeacherStudentDto> result = new ArrayList<>();
+            Map<Long, Integer> lessonCounts = new LinkedHashMap<>();
+            for (TeacherInsightDao.EnrollmentRow row : TeacherInsightDao.listEnrollments(
+                    connection, teacherId, courseId)) {
+                int totalLessons = lessonCounts.computeIfAbsent(row.courseId(), key -> {
+                    try {
+                        return TeacherInsightDao.countLessons(connection, key);
+                    } catch (SQLException e) {
+                        return 0;
+                    }
+                });
+                TeacherInsightDao.ProgressStat progress = TeacherInsightDao.progressStat(
+                        connection, row.studentId(), row.courseId());
+                TeacherInsightDao.ScoreStat score = TeacherInsightDao.scoreStat(connection,
+                        row.studentId(), row.courseId());
+                int percent = totalLessons == 0 ? 0
+                        : TeacherInsightDao.progressPercent(connection, row.studentId(),
+                        row.courseId());
+                result.add(new TeacherDtos.TeacherStudentDto(
+                        row.studentId(),
+                        row.studentName() == null || row.studentName().isBlank()
+                                ? row.username() : row.studentName(),
+                        row.username(),
+                        row.courseId(),
+                        row.courseTitle(),
+                        percent,
+                        progress.lastStudiedAt() == null ? "暂无学习记录"
+                                : TimeUtil.toRelativeText(progress.lastStudiedAt()),
+                        score.averageScore(),
+                        score.examCount(),
+                        progress.completedLessons(),
+                        totalLessons));
+            }
+            return result;
+        });
+    }
+
+    public static List<TeacherDtos.TeacherDiscussionDto> listDiscussions(long teacherId,
+                                                                        Long courseId) {
+        return Tx.query(connection -> {
+            List<TeacherDtos.TeacherDiscussionDto> result = new ArrayList<>();
+            for (TeacherInsightDao.DiscussionRow row : TeacherInsightDao.listDiscussions(
+                    connection, teacherId, courseId)) {
+                result.add(toDiscussionDto(connection, row));
+            }
+            return result;
+        });
+    }
+
+    public static CourseDtos.MessageDto deleteResource(long resourceId, long teacherId) {
+        return Tx.inTransaction(connection -> {
+            CourseDao.ResourceFileRow resource = CourseDao.findResourceFile(connection,
+                    resourceId);
+            if (resource == null) {
+                throw ApiException.notFound();
+            }
+            CourseDao.requireCourseOwner(connection, resource.courseId(), teacherId);
+            TeacherInsightDao.withdrawResource(connection, resourceId);
+            return new CourseDtos.MessageDto("资料已下架");
+        });
+    }
+
+    private static final List<String> QUESTION_TYPES = List.of("single", "multiple", "judge",
+            "blank", "short");
+
+    /** 解析 ISO-8601 时间并统一转换为 UTC（数据库统一存 UTC）。 */
+    private static LocalDateTime parseUtc(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(value.trim())
+                    .withOffsetSameInstant(java.time.ZoneOffset.UTC)
+                    .toLocalDateTime();
+        } catch (RuntimeException e) {
+            throw ApiException.validation("时间格式不正确，应为 ISO-8601");
+        }
+    }
+
+    private static List<TeacherInsightDao.OptionRow> toOptionRows(
+            TeacherDtos.CreateQuestionRequest request) {
+        List<TeacherInsightDao.OptionRow> options = new ArrayList<>();
+        if (request.options() != null) {
+            for (TeacherDtos.QuestionOptionRequest option : request.options()) {
+                if (option == null || option.key() == null || option.content() == null) {
+                    continue;
+                }
+                options.add(new TeacherInsightDao.OptionRow(option.key().trim().toUpperCase(),
+                        option.content().trim(), Boolean.TRUE.equals(option.correct())));
+            }
+        }
+        if (List.of("single", "multiple", "judge").contains(request.questionType())
+                && options.size() < 2) {
+            throw ApiException.validation("选择题至少需要两个选项");
+        }
+        if (List.of("blank", "short").contains(request.questionType())) {
+            options.clear();
+            if (request.answerKey() != null && !request.answerKey().isBlank()) {
+                options.add(new TeacherInsightDao.OptionRow("REFERENCE",
+                        request.answerKey().trim(), true));
+            }
+        }
+        return options;
+    }
+
+    private static Long findAnswerId(java.sql.Connection connection, long attemptId,
+                                     long questionId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT id FROM exam_answers WHERE attempt_id = ? AND question_id = ?")) {
+            ps.setLong(1, attemptId);
+            ps.setLong(2, questionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
+    }
+
+    private static void requireQuestionOwner(java.sql.Connection connection, long questionId,
+                                             long teacherId) throws SQLException {
+        long owner = TeacherInsightDao.findQuestionOwner(connection, questionId);
+        if (owner < 0) {
+            throw ApiException.notFound();
+        }
+        if (owner != teacherId) {
+            throw ApiException.forbidden();
+        }
+    }
+
+    private static TeacherDtos.TeacherQuestionDto toQuestionDto(java.sql.Connection connection,
+                                                                TeacherInsightDao.QuestionRow row)
+            throws SQLException {
+        List<TeacherDtos.QuestionOptionDto> options = new ArrayList<>();
+        for (TeacherInsightDao.OptionRow option : TeacherInsightDao.listOptions(connection,
+                row.id())) {
+            options.add(new TeacherDtos.QuestionOptionDto(option.key(), option.content(),
+                    option.correct()));
+        }
+        boolean enabled = true;
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT enabled FROM questions WHERE id = ?")) {
+            ps.setLong(1, row.id());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    enabled = rs.getBoolean(1);
+                }
+            }
+        }
+        StringBuilder answerKey = new StringBuilder();
+        for (TeacherInsightDao.OptionRow option : TeacherInsightDao.listOptions(connection,
+                row.id())) {
+            if (!option.correct()) {
+                continue;
+            }
+            if (List.of("blank", "short").contains(row.questionType())) {
+                answerKey.append(option.content());
+            } else if (!answerKey.isEmpty()) {
+                answerKey.append(",").append(option.key());
+            } else {
+                answerKey.append(option.key());
+            }
+        }
+        return new TeacherDtos.TeacherQuestionDto(row.id(), row.courseId(), row.courseTitle(),
+                row.questionType(), row.stem(), options, answerKey.toString(),
+                row.analysis() == null ? "" : row.analysis(),
+                row.knowledgeTag() == null ? "" : row.knowledgeTag(), row.score(), enabled);
+    }
+
+    private static TeacherDtos.TeacherExamDto toExamDto(java.sql.Connection connection,
+                                                        TeacherInsightDao.ExamRow row)
+            throws SQLException {
+        List<String> questionIds = new ArrayList<>();
+        for (Long id : TeacherInsightDao.listExamQuestionIds(connection, row.id())) {
+            questionIds.add(String.valueOf(id));
+        }
+        List<TeacherDtos.TeacherExamAttemptDto> attempts = new ArrayList<>();
+        for (TeacherInsightDao.AttemptRow attempt : TeacherInsightDao.listAttempts(connection,
+                row.id())) {
+            attempts.add(new TeacherDtos.TeacherExamAttemptDto(attempt.id(), attempt.examId(),
+                    attempt.studentId(),
+                    attempt.studentName() == null ? "" : attempt.studentName(),
+                    attempt.status(), attempt.totalScore(), attempt.objectiveScore(),
+                    attempt.subjectiveScore(), attempt.graded(),
+                    TimeUtil.toIso(attempt.submittedAt()), attempt.durationMinutes()));
+        }
+        return new TeacherDtos.TeacherExamDto(row.id(), row.title(), row.courseId(),
+                row.courseTitle(), row.examType(), row.durationMinutes(), row.totalScore(),
+                row.passScore(), row.maxAttempts(), row.status(), row.resultReleased(),
+                TimeUtil.toIso(row.startAt()), TimeUtil.toIso(row.endAt()),
+                questionIds.size() == 0 ? row.questionCount() : questionIds.size(),
+                questionIds, attempts);
+    }
+
+    private static TeacherDtos.TeacherDiscussionDto toDiscussionDto(java.sql.Connection connection,
+                                                                    TeacherInsightDao.DiscussionRow row)
+            throws SQLException {
+        List<TeacherDtos.TeacherDiscussionReplyDto> replies = new ArrayList<>();
+        boolean teacherReplied = false;
+        for (TeacherInsightDao.ReplyRow reply : TeacherInsightDao.listRepliesWithRole(connection,
+                row.id())) {
+            teacherReplied = teacherReplied || reply.teacher();
+            replies.add(new TeacherDtos.TeacherDiscussionReplyDto(reply.id(), reply.author(),
+                    reply.content(), TimeUtil.toRelativeText(reply.createdAt()), reply.teacher()));
+        }
+        return new TeacherDtos.TeacherDiscussionDto(row.id(), row.courseId(), row.courseTitle(),
+                row.authorName(), row.category(), TimeUtil.toRelativeText(row.createdAt()),
+                row.content(), teacherReplied ? "REPLIED" : "PENDING", replies);
     }
 
     private static long requireChapterCourse(java.sql.Connection connection, long chapterId)

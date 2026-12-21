@@ -41,7 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zhixing.smartlearning.data.mock.MockTeacherRepository
+import com.zhixing.smartlearning.data.repository.TeacherRepository
 import com.zhixing.smartlearning.data.model.TeacherDiscussion
 import com.zhixing.smartlearning.data.model.TeacherDiscussionStatus
 import com.zhixing.smartlearning.ui.components.PageState
@@ -67,7 +67,7 @@ fun TeacherDiscussionManageScreen(
 
     suspend fun load() {
         try {
-            pageState = PageState.Success(MockTeacherRepository.getDiscussions())
+            pageState = PageState.Success(TeacherRepository.getDiscussions())
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
         }
@@ -302,7 +302,7 @@ fun TeacherDiscussionManageScreen(
                         val text = replyText.trim()
                         if (text.isEmpty()) return@TextButton
                         scope.launch {
-                            MockTeacherRepository.replyDiscussion(selected.id, text)
+                            TeacherRepository.replyDiscussion(selected.id, text)
                             replyText = ""
                             load()
                         }
@@ -328,7 +328,7 @@ fun TeacherDiscussionManageScreen(
             onConfirm = {
                 confirmHideId = null
                 scope.launch {
-                    MockTeacherRepository.hideDiscussion(id)
+                    TeacherRepository.hideDiscussion(id)
                     load()
                 }
             },
@@ -345,7 +345,7 @@ fun TeacherDiscussionManageScreen(
             onConfirm = {
                 confirmDeleteId = null
                 scope.launch {
-                    MockTeacherRepository.deleteDiscussion(id)
+                    TeacherRepository.deleteDiscussion(id)
                     load()
                 }
             },

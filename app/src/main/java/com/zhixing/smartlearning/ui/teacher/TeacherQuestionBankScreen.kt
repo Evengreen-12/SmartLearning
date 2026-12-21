@@ -40,7 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zhixing.smartlearning.data.mock.MockTeacherRepository
+import com.zhixing.smartlearning.data.repository.TeacherRepository
 import com.zhixing.smartlearning.data.model.QuestionType
 import com.zhixing.smartlearning.data.model.TeacherCourse
 import com.zhixing.smartlearning.data.model.TeacherQuestion
@@ -71,8 +71,8 @@ fun TeacherQuestionBankScreen(
 
     suspend fun load() {
         try {
-            val questions = MockTeacherRepository.getQuestions()
-            val courses = MockTeacherRepository.getCourses()
+            val questions = TeacherRepository.getQuestions()
+            val courses = TeacherRepository.getCourses()
             pageState = PageState.Success(QuestionBankData(questions, courses))
         } catch (e: Exception) {
             pageState = PageState.Error(e.message)
@@ -186,7 +186,7 @@ fun TeacherQuestionBankScreen(
                                 },
                                 onToggleEnabled = {
                                     scope.launch {
-                                        MockTeacherRepository.toggleQuestionEnabled(question.id)
+                                        TeacherRepository.toggleQuestionEnabled(question.id)
                                         load()
                                     }
                                 },
@@ -206,7 +206,7 @@ fun TeacherQuestionBankScreen(
             onDismiss = { showEditor = false },
             onSave = { question ->
                 scope.launch {
-                    MockTeacherRepository.saveQuestion(question)
+                    TeacherRepository.saveQuestion(question)
                     showEditor = false
                     load()
                 }
@@ -223,7 +223,7 @@ fun TeacherQuestionBankScreen(
             onConfirm = {
                 deleteTarget = null
                 scope.launch {
-                    MockTeacherRepository.deleteQuestion(target.id)
+                    TeacherRepository.deleteQuestion(target.id)
                     load()
                 }
             },
@@ -375,9 +375,15 @@ private fun QuestionEditDialog(
                             selected = type == item,
                             onClick = {
                                 type = item
-                                if (item == QuestionType.JUDGE) {
-                                    options = listOf("正确", "错误", "", "")
-                                    answerKey = "正确"
+                                when (item) {
+                                    QuestionType.JUDGE -> {
+                                        options = listOf("正确", "错误", "", "")
+                                        answerKey = "正确"
+                                    }
+                                    QuestionType.BLANK, QuestionType.SHORT -> {
+                                        if (answerKey == "正确") answerKey = ""
+                                    }
+                                    else -> Unit
                                 }
                             },
                             label = { Text(text = item.label) },
@@ -396,7 +402,7 @@ private fun QuestionEditDialog(
                     minLines = 2,
                     shape = MaterialTheme.shapes.medium
                 )
-                if (type != QuestionType.JUDGE) {
+                if (type == QuestionType.SINGLE || type == QuestionType.MULTIPLE) {
                     listOf(0, 1, 2, 3).forEach { index ->
                         OutlinedTextField(
                             value = options[index],
@@ -418,12 +424,17 @@ private fun QuestionEditDialog(
                     },
                     label = {
                         Text(
-                            text = if (type == QuestionType.JUDGE) "正确答案（正确/错误）"
-                            else "正确答案（单选如 A，多选如 A,B）"
+                            text = when (type) {
+                                QuestionType.JUDGE -> "正确答案（正确/错误）"
+                                QuestionType.SINGLE -> "正确答案（如 A）"
+                                QuestionType.MULTIPLE -> "正确答案（如 A,B）"
+                                QuestionType.BLANK -> "参考答案（可选，用于自动判分提示）"
+                                QuestionType.SHORT -> "参考答案 / 评分要点"
+                            }
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
+                    minLines = if (type == QuestionType.SHORT) 3 else 1,
                     shape = MaterialTheme.shapes.medium
                 )
                 OutlinedTextField(
@@ -458,16 +469,18 @@ private fun QuestionEditDialog(
             TextButton(
                 onClick = {
                     val course = selectedCourse
-                    val finalOptions = if (type == QuestionType.JUDGE) {
-                        listOf("正确", "错误")
-                    } else {
-                        options.map { it.trim() }
+                    val isChoice = type == QuestionType.SINGLE || type == QuestionType.MULTIPLE
+                    val finalOptions = when (type) {
+                        QuestionType.JUDGE -> listOf("正确", "错误")
+                        QuestionType.SINGLE, QuestionType.MULTIPLE -> options.map { it.trim() }
+                        else -> emptyList()
                     }
                     error = when {
                         course == null -> "请选择所属课程"
                         stem.trim().isEmpty() -> "请输入题干"
-                        type != QuestionType.JUDGE && finalOptions.any { it.isEmpty() } -> "请完整填写选项"
-                        answerKey.trim().isEmpty() -> "请输入正确答案"
+                        isChoice && finalOptions.any { it.isEmpty() } -> "请完整填写选项"
+                        isChoice && answerKey.trim().isEmpty() -> "请输入正确答案"
+                        type == QuestionType.JUDGE && answerKey.trim().isEmpty() -> "请选择正确答案"
                         knowledgeTag.trim().isEmpty() -> "请输入知识点标签"
                         else -> null
                     }

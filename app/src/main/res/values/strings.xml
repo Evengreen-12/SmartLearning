@@ -301,7 +301,10 @@
     <string name="home_todo_detail_course">所属课程</string>
     <string name="home_todo_detail_deadline">截止时间</string>
     <string name="home_todo_detail_action_go_study">去学习</string>
-    <string name="home_todo_detail_note">作业与考试详情页正在建设中，后续对接后端任务数据。</string>
+    <string name="home_todo_detail_action_go_exam">去考试</string>
+    <string name="home_todo_detail_action_go_live">进入直播</string>
+    <string name="home_todo_detail_note">该任务为课程内作业任务，请在课程详情中查看要求并提交。</string>
+    <string name="home_todo_detail_note_live">该任务为课程直播，请在「课程详情 → 直播」入口进入直播间。</string>
     <string name="home_announcement_list_title">全部公告</string>
     <string name="home_announcement_detail_title">公告详情</string>
 
