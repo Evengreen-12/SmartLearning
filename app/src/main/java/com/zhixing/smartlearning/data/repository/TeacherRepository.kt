@@ -148,6 +148,7 @@ object TeacherRepository {
                 questionIds = dto.questionIds,
                 status = if (dto.status == "published") TeacherExamStatus.PUBLISHED
                 else TeacherExamStatus.DRAFT,
+                resultReleased = dto.resultReleased,
                 attempts = dto.attempts.map {
                     TeacherExamAttempt(
                         id = it.id.toString(),

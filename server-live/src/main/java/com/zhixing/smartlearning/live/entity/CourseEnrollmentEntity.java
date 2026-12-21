@@ -7,9 +7,12 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-/** 课程订阅关系实体（表 course_enrollment，学生观看直播权限校验用）。 */
+/**
+ * 课程订阅关系：复用认证后端的 course_enrollments 表（存在记录即视为有效订阅），
+ * 与 server-java 的选课/订阅数据同源，避免直播权限与课程权限不一致。
+ */
 @Data
-@TableName("course_enrollment")
+@TableName("course_enrollments")
 public class CourseEnrollmentEntity {
 
     @TableId(value = "id", type = IdType.AUTO)
@@ -19,8 +22,5 @@ public class CourseEnrollmentEntity {
 
     private Long studentId;
 
-    /** 1-有效，0-已取消 */
-    private Integer status;
-
-    private LocalDateTime createTime;
+    private LocalDateTime enrolledAt;
 }

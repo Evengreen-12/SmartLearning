@@ -59,6 +59,15 @@ interface TeacherApi {
     @POST("api/v1/teacher/lessons/{id}/move")
     suspend fun moveLesson(@Path("id") lessonId: Long, @Body body: MoveRequest): MessageDto
 
+    // ---- 课时视频 ----
+    @Multipart
+    @POST("api/v1/teacher/lessons/{id}/videos/upload")
+    suspend fun uploadLessonVideo(
+        @Path("id") lessonId: Long,
+        @Query("duration_seconds") durationSeconds: Int?,
+        @Part file: MultipartBody.Part
+    ): TeacherVideoDto
+
     // ---- 资料 ----
     @POST("api/v1/teacher/resources")
     suspend fun createResource(@Body body: TeacherResourceRequest): IdDto
@@ -155,7 +164,8 @@ data class TeacherCourseRequest(
     @SerializedName("title") val title: String,
     @SerializedName("summary") val summary: String,
     @SerializedName("category_id") val categoryId: Long? = null,
-    @SerializedName("difficulty") val difficulty: String? = null
+    @SerializedName("difficulty") val difficulty: String? = null,
+    @SerializedName("cover_url") val coverUrl: String? = null
 )
 
 data class TeacherCourseDetailDto(
@@ -182,7 +192,19 @@ data class TeacherLessonDto(
     @SerializedName("title") val title: String? = null,
     @SerializedName("duration_minutes") val durationMinutes: Int = 0,
     @SerializedName("description") val description: String? = null,
+    @SerializedName("video_url") val videoUrl: String? = null,
     @SerializedName("materials") val materials: List<TeacherMaterialDto> = emptyList()
+)
+
+data class TeacherVideoDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("lesson_id") val lessonId: Long = 0,
+    @SerializedName("course_id") val courseId: Long = 0,
+    @SerializedName("original_name") val originalName: String? = null,
+    @SerializedName("file_size") val fileSize: Long = 0,
+    @SerializedName("duration_seconds") val durationSeconds: Int = 0,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("play_url") val streamUrl: String? = null
 )
 
 data class TeacherMaterialDto(

@@ -340,14 +340,33 @@ public final class ExamService {
         return key;
     }
 
-    private static String judgeKey(ExamDao.QuestionRow question, boolean correct) {
+    /**
+     * 判断题「正确答案」键映射：statementTrue 表示命题成立（正确）。
+     * 必须按选项文本匹配（正确/错误、对/错、true/false），
+     * 不能按 option.correct 反查——判分时正确答案本身就带着 correct=true，
+     * 用 correct 反查会把「错误」映射到错误选项，导致判断题永远判错。
+     */
+    private static String judgeKey(ExamDao.QuestionRow question, boolean statementTrue) {
+        String wanted = statementTrue ? "正确" : "错误";
+        String[] trueTexts = {"正确", "对", "true", "T", "√"};
+        String[] falseTexts = {"错误", "错", "false", "F", "×"};
+        String[] candidates = statementTrue ? trueTexts : falseTexts;
         for (ExamDao.OptionRow option : question.options()) {
-            boolean optionCorrect = option.correct();
-            if (optionCorrect == correct) {
-                return option.key().toUpperCase(Locale.ROOT);
+            String content = option.content() == null ? "" : option.content().trim();
+            for (String candidate : candidates) {
+                if (content.equalsIgnoreCase(candidate)) {
+                    return option.key().toUpperCase(Locale.ROOT);
+                }
             }
         }
-        return correct ? "A" : "B";
+        // 兜底：按选项顺序取第一条（判断题只有两个选项）
+        for (ExamDao.OptionRow option : question.options()) {
+            String key = option.key().toUpperCase(Locale.ROOT);
+            if (!"ANSWER".equals(key) && !"REFERENCE".equals(key)) {
+                return key;
+            }
+        }
+        return statementTrue ? "A" : "B";
     }
 
     // ------------------------------------------------------------------

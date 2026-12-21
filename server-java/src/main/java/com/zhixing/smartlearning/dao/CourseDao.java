@@ -959,6 +959,23 @@ public final class CourseDao {
         }
     }
 
+    /** 同一教师下课程标题唯一（uq_courses_teacher_title），建课前先查重以便返回可读提示。 */
+    public static boolean titleTakenByTeacher(Connection connection, long teacherId, String title,
+                                              Long excludeCourseId) throws SQLException {
+        String sql = "SELECT 1 FROM courses WHERE teacher_id = ? AND title = ?"
+                + (excludeCourseId == null ? "" : " AND id <> ?") + " LIMIT 1";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, teacherId);
+            ps.setString(2, title);
+            if (excludeCourseId != null) {
+                ps.setLong(3, excludeCourseId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     private static void bind(PreparedStatement ps, List<Object> params) throws SQLException {
         for (int i = 0; i < params.size(); i++) {
             ps.setObject(i + 1, params.get(i));

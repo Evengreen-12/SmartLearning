@@ -205,18 +205,26 @@ fun TeacherExamManageScreen(
 
                                             TeacherExamStatus.PUBLISHED -> {
                                                 if (exam.attempts.isNotEmpty()) {
-                                                    TextButton(onClick = {
-                                                        scope.launch {
-                                                            try {
-                                                                TeacherRepository.releaseExamResult(exam.id)
-                                                                message = null
-                                                            } catch (e: Exception) {
-                                                                message = e.message
+                                                    if (exam.resultReleased) {
+                                                        Text(
+                                                            text = "成绩已发布",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    } else {
+                                                        TextButton(onClick = {
+                                                            scope.launch {
+                                                                try {
+                                                                    TeacherRepository.releaseExamResult(exam.id)
+                                                                    message = "成绩已发布，学生现在可以看到分数与解析"
+                                                                } catch (e: Exception) {
+                                                                    message = e.message
+                                                                }
+                                                                load()
                                                             }
-                                                            load()
+                                                        }) {
+                                                            Text(text = "发布成绩")
                                                         }
-                                                    }) {
-                                                        Text(text = "发布成绩")
                                                     }
                                                 }
                                                 TextButton(onClick = { unpublishTarget = exam }) {

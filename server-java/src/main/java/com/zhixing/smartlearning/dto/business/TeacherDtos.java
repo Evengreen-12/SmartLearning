@@ -77,6 +77,7 @@ public final class TeacherDtos {
     }
 
     public record TeacherLessonDto(long id, String title, int durationMinutes, String description,
+                                   String videoUrl,
                                    List<TeacherMaterialDto> materials) {
     }
 

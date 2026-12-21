@@ -49,10 +49,16 @@ public final class TeacherService {
         if (request.summary() == null || request.summary().isBlank()) {
             throw ApiException.validation("课程简介不能为空");
         }
-        return Tx.inTransaction(connection -> CourseDao.insertCourse(connection, teacher.id(),
-                request.title().trim(), request.summary().trim(), request.coverUrl(),
-                request.categoryId(), request.objectives(), request.targetAudience(),
-                request.difficulty()));
+        return Tx.inTransaction(connection -> {
+            if (CourseDao.titleTakenByTeacher(connection, teacher.id(), request.title().trim(), null)) {
+                throw ApiException.validation("你已经创建过同名课程「" + request.title().trim()
+                        + "」，请换一个标题");
+            }
+            return CourseDao.insertCourse(connection, teacher.id(),
+                    request.title().trim(), request.summary().trim(), request.coverUrl(),
+                    request.categoryId(), request.objectives(), request.targetAudience(),
+                    request.difficulty());
+        });
     }
 
     public static CourseDtos.MessageDto publishCourse(long courseId, long teacherId) {
@@ -174,6 +180,10 @@ public final class TeacherService {
             throw ApiException.validation("课程简介不能为空");
         }
         return Tx.inTransaction(connection -> {
+            if (CourseDao.titleTakenByTeacher(connection, teacherId, request.title().trim(), courseId)) {
+                throw ApiException.validation("你已有同名课程「" + request.title().trim()
+                        + "」，请换一个标题");
+            }
             CourseDao.updateCourse(connection, courseId, teacherId, request.title().trim(),
                     request.summary().trim(), request.categoryId(), request.difficulty());
             return new CourseDtos.MessageDto("课程已更新");
@@ -207,6 +217,7 @@ public final class TeacherService {
                         .add(new TeacherDtos.TeacherLessonDto(lesson.id(), lesson.title(),
                                 Math.round(lesson.durationSeconds() / 60f),
                                 lesson.description() == null ? "" : lesson.description(),
+                                lesson.videoUrl(),
                                 materialsByLesson.getOrDefault(lesson.id(), List.of())));
             }
             List<TeacherDtos.TeacherChapterDto> chapters = new ArrayList<>();
@@ -822,7 +833,10 @@ public final class TeacherService {
         if (List.of("blank", "short").contains(request.questionType())) {
             options.clear();
             if (request.answerKey() != null && !request.answerKey().isBlank()) {
-                options.add(new TeacherInsightDao.OptionRow("REFERENCE",
+                // 判分约定：填空题答案键必须是 ANSWER（ExamService.isCorrect 使用），
+                // 简答题用 REFERENCE 仅作人工批阅参考，不能参与自动判分。
+                String key = "blank".equals(request.questionType()) ? "ANSWER" : "REFERENCE";
+                options.add(new TeacherInsightDao.OptionRow(key,
                         request.answerKey().trim(), true));
             }
         }

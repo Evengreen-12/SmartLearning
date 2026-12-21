@@ -239,13 +239,13 @@ fun TeacherCoursesScreen(
         CourseEditDialog(
             initial = editingCourse,
             onDismiss = { showEditor = false },
-            onSave = { title, description, category, level, publishNow ->
+            onSave = { title, description, category, level, publishNow, coverUrl ->
                 scope.launch {
                     val editing = editingCourse
                     try {
                         if (editing == null) {
                             TeacherCourseRepository.createCourse(
-                                title, description, category, level, publishNow
+                                title, description, category, level, publishNow, coverUrl
                             )
                         } else {
                             TeacherCourseRepository.updateCourse(
@@ -378,10 +378,12 @@ private fun TeacherCourseCard(
 private fun CourseEditDialog(
     initial: TeacherCourse?,
     onDismiss: () -> Unit,
-    onSave: (title: String, description: String, category: String, level: String, publishNow: Boolean) -> Unit
+    onSave: (title: String, description: String, category: String, level: String,
+             publishNow: Boolean, coverUrl: String) -> Unit
 ) {
     var title by remember { mutableStateOf(initial?.title.orEmpty()) }
     var description by remember { mutableStateOf(initial?.description.orEmpty()) }
+    var coverUrl by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(initial?.category ?: "编程开发") }
     var level by remember { mutableStateOf(initial?.level ?: "入门") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -424,6 +426,15 @@ private fun CourseEditDialog(
                     minLines = 3,
                     shape = MaterialTheme.shapes.medium
                 )
+                OutlinedTextField(
+                    value = coverUrl,
+                    onValueChange = { coverUrl = it.trim() },
+                    label = { Text(text = "封面图片链接（可选）") },
+                    placeholder = { Text(text = "https://…/cover.jpg") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium
+                )
                 Text(
                     text = "分类",
                     style = MaterialTheme.typography.labelLarge,
@@ -461,14 +472,14 @@ private fun CourseEditDialog(
                 if (initial == null) {
                     TextButton(
                         onClick = {
-                            if (validate()) onSave(title, description, category, level, false)
+                            if (validate()) onSave(title, description, category, level, false, coverUrl)
                         }
                     ) {
                         Text(text = "保存草稿")
                     }
                     TextButton(
                         onClick = {
-                            if (validate()) onSave(title, description, category, level, true)
+                            if (validate()) onSave(title, description, category, level, true, coverUrl)
                         }
                     ) {
                         Text(text = "发布")
@@ -476,7 +487,7 @@ private fun CourseEditDialog(
                 } else {
                     TextButton(
                         onClick = {
-                            if (validate()) onSave(title, description, category, level, false)
+                            if (validate()) onSave(title, description, category, level, false, coverUrl)
                         }
                     ) {
                         Text(text = "保存")
@@ -492,3 +503,4 @@ private fun CourseEditDialog(
         containerColor = MaterialTheme.colorScheme.surface
     )
 }
+

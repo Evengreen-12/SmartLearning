@@ -126,6 +126,25 @@ public final class VideoDao {
         }
     }
 
+    /**
+     * 把托管视频回写到课时：学生端课时详情靠 course_lessons.video_url 找到播放地址。
+     * durationSeconds > 0 时才覆盖课时时长，避免用 0 冲掉教师填写的时长。
+     */
+    public static void bindLessonVideo(Connection connection, long lessonId, String videoUrl,
+                                       int durationSeconds) throws SQLException {
+        String sql = "UPDATE course_lessons SET video_url = ?, "
+                + "duration_seconds = CASE WHEN ? > 0 THEN ? ELSE duration_seconds END, "
+                + "updated_at = ? WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, videoUrl);
+            ps.setInt(2, durationSeconds);
+            ps.setInt(3, durationSeconds);
+            ps.setObject(4, com.zhixing.smartlearning.util.TimeUtil.utcNow());
+            ps.setLong(5, lessonId);
+            ps.executeUpdate();
+        }
+    }
+
     private static VideoRow mapRow(ResultSet rs) throws SQLException {
         Timestamp created = rs.getTimestamp("created_at");
         int duration = rs.getInt("duration_seconds");

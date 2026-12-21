@@ -37,8 +37,8 @@ public class CoursePermissionService {
         if (!Objects.equals(course.getTeacherId(), user.id())) {
             throw ApiException.forbidden("无权操作该课程");
         }
-        if (course.getStatus() != null && course.getStatus() == 0) {
-            throw ApiException.forbidden("课程已下架，无法创建直播间");
+        if (!"published".equalsIgnoreCase(course.getStatus())) {
+            throw ApiException.forbidden("课程尚未发布，请先在课程管理里发布后再开播");
         }
         return course;
     }
@@ -75,7 +75,6 @@ public class CoursePermissionService {
                 new LambdaQueryWrapper<CourseEnrollmentEntity>()
                         .eq(CourseEnrollmentEntity::getCourseId, courseId)
                         .eq(CourseEnrollmentEntity::getStudentId, studentId)
-                        .eq(CourseEnrollmentEntity::getStatus, 1)
         );
         return count != null && count > 0;
     }
@@ -85,7 +84,6 @@ public class CoursePermissionService {
         return courseEnrollmentMapper.selectList(
                         new LambdaQueryWrapper<CourseEnrollmentEntity>()
                                 .eq(CourseEnrollmentEntity::getStudentId, studentId)
-                                .eq(CourseEnrollmentEntity::getStatus, 1)
                 ).stream()
                 .map(CourseEnrollmentEntity::getCourseId)
                 .distinct()

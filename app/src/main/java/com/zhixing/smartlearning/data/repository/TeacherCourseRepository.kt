@@ -44,11 +44,15 @@ object TeacherCourseRepository {
         description: String,
         category: String,
         level: String,
-        publishNow: Boolean
+        publishNow: Boolean,
+        coverUrl: String? = null
     ) {
         val id = apiCall {
             teacherApi.createCourse(
-                TeacherCourseRequest(title, description, categoryIdFor(category), level)
+                TeacherCourseRequest(
+                    title, description, categoryIdFor(category), level,
+                    coverUrl?.takeIf { it.isNotBlank() }
+                )
             )
         }.id
         if (publishNow) {
@@ -163,6 +167,31 @@ object TeacherCourseRepository {
         }
     }
 
+    /**
+     * 上传课时视频（真实文件）：先上传到后端，后端落盘并写入 videos 表，
+     * 同时把 `/api/v1/videos/{id}/stream` 写回 `course_lessons.video_url`。
+     */
+    suspend fun uploadLessonVideo(
+        context: Context,
+        lessonId: String,
+        uri: Uri,
+        name: String,
+        durationSeconds: Int? = null
+    ) {
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri)?.toMediaTypeOrNull() ?: "video/*".toMediaTypeOrNull()
+        val fileBody = object : RequestBody() {
+            override fun contentType() = mime
+            override fun writeTo(sink: BufferedSink) {
+                val input = resolver.openInputStream(uri)
+                    ?: throw IllegalStateException("无法读取所选视频")
+                input.use { stream -> sink.writeAll(stream.source()) }
+            }
+        }
+        val part = MultipartBody.Part.createFormData("file", name, fileBody)
+        apiCall { teacherApi.uploadLessonVideo(lessonId.toRemoteId(), durationSeconds, part) }
+    }
+
     private fun formatSize(sizeBytes: Long): String = when {
         sizeBytes >= 1024L * 1024 * 1024 ->
             String.format(Locale.US, "%.1f GB", sizeBytes / 1024.0 / 1024.0 / 1024.0)
@@ -209,6 +238,7 @@ object TeacherCourseRepository {
                         id = lesson.id.toString(),
                         title = lesson.title.orEmpty(),
                         durationMinutes = lesson.durationMinutes,
+                        hasVideo = !lesson.videoUrl.isNullOrBlank(),
                         materials = lesson.materials.map { it.toTeacherMaterial() }.toMutableList()
                     )
                 }.toMutableList()

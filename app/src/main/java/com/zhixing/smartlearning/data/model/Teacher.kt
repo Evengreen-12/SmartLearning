@@ -28,6 +28,7 @@ data class TeacherLesson(
     val id: String,
     val title: String,
     val durationMinutes: Int,
+    val hasVideo: Boolean = false,
     val materials: MutableList<TeacherMaterial> = mutableListOf()
 )
 
@@ -134,6 +135,8 @@ data class TeacherExam(
     val totalScore: Int,
     val questionIds: List<String>,
     val status: TeacherExamStatus,
+    /** 成绩是否已发布：已发布后不再显示「发布成绩」按钮。 */
+    val resultReleased: Boolean = false,
     val attempts: MutableList<TeacherExamAttempt> = mutableListOf()
 )
 

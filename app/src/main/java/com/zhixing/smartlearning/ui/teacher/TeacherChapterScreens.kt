@@ -85,6 +85,10 @@ fun TeacherChapterScreen(
     var showAddChapter by remember { mutableStateOf(false) }
     var lessonDialog by remember { mutableStateOf<LessonEditTarget?>(null) }
     var deleteConfirm by remember { mutableStateOf<DeleteConfirm?>(null) }
+    val context = LocalContext.current
+    var pendingLesson by remember { mutableStateOf<TeacherLesson?>(null) }
+    var uploadingLessonId by remember { mutableStateOf<String?>(null) }
+    var uploadNotice by remember { mutableStateOf<String?>(null) }
 
     suspend fun load() {
         try {
@@ -94,7 +98,38 @@ fun TeacherChapterScreen(
         }
     }
 
+    val videoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        val lesson = pendingLesson
+        pendingLesson = null
+        if (uri == null || lesson == null) return@rememberLauncherForActivityResult
+        uploadingLessonId = lesson.id
+        scope.launch {
+            try {
+                TeacherCourseRepository.uploadLessonVideo(
+                    context = context,
+                    lessonId = lesson.id,
+                    uri = uri,
+                    name = queryDisplayName(context, uri) ?: "lesson-video.mp4"
+                )
+                uploadNotice = "视频已上传并绑定到「${lesson.title}」"
+                load()
+            } catch (e: Exception) {
+                uploadNotice = e.message ?: "视频上传失败"
+            } finally {
+                uploadingLessonId = null
+            }
+        }
+    }
+
     LaunchedEffect(courseId) { load() }
+
+    LaunchedEffect(uploadNotice) {
+        val notice = uploadNotice ?: return@LaunchedEffect
+        android.widget.Toast.makeText(context, notice, android.widget.Toast.LENGTH_LONG).show()
+        uploadNotice = null
+    }
 
     fun reload() {
         scope.launch { load() }
@@ -210,7 +245,12 @@ fun TeacherChapterScreen(
                         },
                         onOpenLesson = { lesson ->
                             onOpenLessonMaterials(courseId, chapter.id, lesson.id)
-                        }
+                        },
+                        onUploadVideo = { lesson ->
+                            pendingLesson = lesson
+                            videoPicker.launch("video/*")
+                        },
+                        uploadingLessonId = uploadingLessonId
                     )
                 }
                 item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -290,7 +330,9 @@ private fun ChapterCard(
     onEditLesson: (TeacherLesson) -> Unit,
     onDeleteLesson: (TeacherLesson) -> Unit,
     onMoveLesson: (TeacherLesson, Boolean) -> Unit,
-    onOpenLesson: (TeacherLesson) -> Unit
+    onOpenLesson: (TeacherLesson) -> Unit,
+    onUploadVideo: (TeacherLesson) -> Unit,
+    uploadingLessonId: String? = null
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -383,10 +425,22 @@ private fun ChapterCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${lesson.durationMinutes} 分钟 · ${lesson.materials.size} 个资料",
+                                    text = "${lesson.durationMinutes} 分钟 · ${lesson.materials.size} 个资料 · " +
+                                        when {
+                                            uploadingLessonId == lesson.id -> "上传中…"
+                                            lesson.hasVideo -> "已有视频"
+                                            else -> "未上传视频"
+                                        },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (lesson.hasVideo) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            TextButton(
+                                onClick = { onUploadVideo(lesson) },
+                                enabled = uploadingLessonId != lesson.id
+                            ) {
+                                Text(text = if (lesson.hasVideo) "换视频" else "上传视频")
                             }
                             IconButton(onClick = { onEditLesson(lesson) }) {
                                 Icon(
@@ -775,5 +829,18 @@ fun TeacherMaterialScreen(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
             }
         }
+    }
+}
+
+/** 从 content:// Uri 读取文件名，供上传时作为展示名与后缀判断依据。 */
+private fun queryDisplayName(context: android.content.Context, uri: android.net.Uri): String? {
+    if (uri.scheme == "file") return uri.lastPathSegment
+    return try {
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+        }
+    } catch (e: Exception) {
+        null
     }
 }
