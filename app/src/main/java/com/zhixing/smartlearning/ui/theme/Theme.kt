@@ -15,7 +15,7 @@ private val LightColors = lightColorScheme(
     onSecondary = Color.White,
     secondaryContainer = BlueContainer,
     onSecondaryContainer = BluePrimaryDark,
-    background = Color.White,
+    background = PageBackground,
     onBackground = TextPrimary,
     surface = Color.White,
     onSurface = TextPrimary,
@@ -40,3 +40,4 @@ fun ZhxTheme(content: @Composable () -> Unit) {
         content = content
     )
 }
+

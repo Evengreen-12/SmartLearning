@@ -22,3 +22,29 @@ val TextSecondary = Color(0xFF6B7280)
 val BlueOutline = Color(0xFFD6E4F5)
 
 val ErrorRed = Color(0xFFD14343)
+
+// ---------------- 第三阶段补充的语义色 ----------------
+/** 页面底色：比纯白略灰，让白色卡片有层次，避免大片留白显得空。 */
+val PageBackground = Color(0xFFF4F6FB)
+
+/** 卡片描边：取代重阴影，视觉更克制。 */
+val CardStroke = Color(0xFFE6EBF5)
+
+/** 主色深色文本：用于强调数字与标题，对比度足够。 */
+val BrandInk = Color(0xFF14396E)
+
+val TextTertiary = Color(0xFF8A94A6)
+
+val SuccessGreen = Color(0xFF15803D)
+val SuccessContainer = Color(0xFFE7F6EC)
+val WarningAmber = Color(0xFFB45309)
+val WarningContainer = Color(0xFFFDF3E3)
+val InfoBlue = Color(0xFF1D4ED8)
+val InfoContainer = Color(0xFFE8EFFF)
+val DangerContainer = Color(0xFFFDECEC)
+
+/** 教师端主视觉渐变（深蓝），学生端沿用同一品牌色系。 */
+val TeacherHeroStart = Color(0xFF1B3F73)
+val TeacherHeroEnd = Color(0xFF2F6FB2)
+val StudentHeroStart = Color(0xFF2F6FB2)
+val StudentHeroEnd = Color(0xFF5B9BD5)
