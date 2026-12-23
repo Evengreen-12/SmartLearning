@@ -143,9 +143,9 @@
 | 功能 | 设计要求 | Android 操作 | 后端接口 | 数据核对 | 状态 |
 |---|---|---|---|---|---|
 | 学生学习画像 | 画像 | 学生端“学情”页可进入（旧样式） | `GET /analytics/overview` | `study_minutes 4、active_days 3、tasks 5/5、average_score 62`，`daily_durations` 7 天，`course_progress` 含课程 25（0%）与课程 17（28%） | PASS |
-| 教师学情统计 | 统计正确 | 教师工作台指标 | `GET /teacher/dashboard` | 与 SQL 完全一致：课程 16、学生 1、待批阅 6、进行中考试 5 | PASS |
+| 教师学情统计 | 统计正确 | 教师工作台指标 | `GET /teacher/dashboard` | 与 SQL 完全一致：课程 16、学生 9、待批阅 6、进行中考试 5（v1.2.0 补入 8 名学员后由 1 变 9） | PASS |
 | 学习时长/完成率 | 真实统计 | — | 同上 | 由 `learning_progress` 真实记录累计，非写死 | PASS |
-| 学生名单 | 名单 | 教师端学生列表 | `GET /teacher/students?course_id=17` | 返回 1 人，与选课记录一致 | PASS |
+| 学生名单 | 名单 | 教师端「学生学习情况」页 | `GET /teacher/students` | v1.2.0 按学生去重为 9 名学员；原按选课记录铺开时的 14 条同名记录已修正（详见第 12 节） | PASS |
 | 个性化推荐 | 推荐 | 学生首页“继续学习/学习待办” | 推荐接口 | 推荐项指向真实未完成课时（课程 25 的课时 39） | PASS |
 | 成绩趋势 | 趋势 | 学情页图表（旧样式） | `analytics` 内 `average_score`、`daily_durations` | 与答卷数据一致 | PASS |
 
@@ -234,22 +234,25 @@
 
 ---
 
-## 8. 最终签名 APK 核验
+## 8. 最终签名 APK 核验（v1.2.0）
+
+> v1.1.0（versionCode 3，SHA-256 `1689CFD3…545F4B`，92,973,454 B）为第四阶段产物；
+> 下表为学情页口径修复后的最终交付版 v1.2.0，交付副本 `deliver\SmartLearning_V1.2.0.apk`。
 
 | 项目 | 结果 |
 |---|---|
-| 构建命令 | `.\gradlew.bat --no-daemon --offline assembleRelease`（R8 + shrinkResources） |
-| 产物 | `app\build\outputs\apk\release\app-release.apk`，92,973,454 B |
-| SHA-256 | `1689CFD3E67F600A559818B8C2A56CC95F76AB37C253D6B289A56EB372545F4B` |
-| 签名校验 | `apksigner verify` → Verifies；v3 方案 true（v1/v2 false，与 minSdk 30 配置一致）；证书 `CN=Zhixing Classroom, O=SmartLearning, C=CN`，SHA-256 `b806542717d14952c34734b7b86b072a9b62ef2be3c86a54470a1d828462ccb4` |
-| 包名 / 版本 | `com.zhixing.smartlearning`，versionCode 3，versionName 1.1.0 |
+| 构建命令 | `.\gradlew.bat --offline --no-daemon assembleRelease`（R8 + shrinkResources） |
+| 产物 | `app\build\outputs\apk\release\app-release.apk`，92,989,826 B |
+| SHA-256 | `49F329DD7D5669C5C30FED9B240D0B1C1FCE64815D92B9096AB65AC96739D858` |
+| 签名校验 | `apksigner verify` → Verifies；v3 方案 true（v1/v2 false，与 minSdk 30 配置一致）；签名证书与 v1.1.0 相同，可直接覆盖升级 |
+| 包名 / 版本 | `com.zhixing.smartlearning`，versionCode 4，versionName 1.2.0 |
 | 应用名 | 知行课堂 |
 | SDK | minSdk 30 / targetSdk 30 / compileSdk 35 |
 | ABI | `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`（含 arm64-v8a） |
 | 权限 | INTERNET、CAMERA、RECORD_AUDIO、MODIFY_AUDIO_SETTINGS、ACCESS_NETWORK_STATE |
 | 服务端密钥 | 未打包（数据库密码、SMTP 授权码、JWT/OTP 密钥、AI Key、Zego 服务端密钥均在服务端配置，APK 内不含） |
-| 安装实测 | 先以 `adb install -r` 覆盖上一版签名包升级成功，版本 1.1.0；升级后原有登录态与数据保留 |
-| 运行实测 | 启动 → 教师工作台（16 门 / 1 名学生 / 6 待批阅 / 2 场直播，与 SQL 一致）→ 章节管理 → 视频预览弹窗真实播放 → 学生端登录 → 课时视频真实播放 → PDF 应用内预览 → 退出重进会话保持 → 断点续播 00:41/00:42 |
+| 安装实测 | `adb install -r` 覆盖 v1.1.0 升级成功（同签名），登录态保留，启动直接进入教师工作台 |
+| 运行实测 | 工作台「9 在读学生」→ 看学情 → 9 名学员、59% 平均完成率、72 分、7 人活跃；完成率/成绩分布图正常；按成绩排序、课程筛选、学生详情弹窗逐项验证通过（截图 64–68） |
 | 局域网 HTTP 风险 | 明文 HTTP 仅用于课程设计受控教学网环境；未关闭 HTTPS 证书校验逻辑，正式部署应改为 HTTPS |
 
 ---
@@ -303,5 +306,64 @@
 - 自动化报告：`app\build\reports\tests\testDebugUnitTest\`、`app\build\reports\lint-results-debug.html`、`server-java\target\surefire-reports\`
 - 部署前后媒体校验：`_content\media-before-redeploy.sha256`
 - 接口验收脚本与结果：`_content\accept_p2.py`、`accept_p4.py`、`accept_p4b.py`、`accept_files.py` 及对应 `accept_result*.json`
-- 截图：`docs\phase3-screens\`（32 张）、`_shots3\`（含 `40`–`55` 本轮 Release APK 实测截图）
+- 截图：`docs\phase3-screens\`（32 张）、`_shots3\`（含 `40`–`55` Release APK 实测截图、`60`–`68` 学情页改造实测截图）
 - 日志：`server-java\tomcat-base\logs\`、`server-live\logs\`
+- 学情数据播种脚本与备份：`_content\seed_cohort.sql`、`_db_backup\before_cohort_20261223.sql`
+
+---
+
+## 12. 学情页口径修复与班级可视化（v1.2.0）
+
+### 12.1 问题
+
+教师端「学生学习情况」原先直接铺开 `GET /teacher/students` 的明细，而该接口按「学生 × 课程」返回：
+同一名学生选了 14 门课就出现 14 条记录，页面显示“共 14 名学生”，且 14 条全叫「演示学生 @demo_student」。
+页面只有单条进度条，没有班级级视图，答辩现场极易被质疑数据真实性。
+
+### 12.2 修复内容
+
+| 项 | 改造前 | 改造后 |
+|---|---|---|
+| 学生计数 | 按选课记录计（14 条 → “14 名学生”） | 按 `student.id` 聚合（14 条 → 1 名学员），人数为真实学生数 |
+| 进度/成绩 | 单条课程进度 | 该生所有课程的平均完成率、平均分（仅统计有考试的课程） |
+| 班级指标 | 无 | 在读学员数、平均完成率、考试平均分、近 7 日活跃人数 |
+| 可视化 | 仅进度条 | 完成率分布（0-19/20-39/40-59/60-79/80-100）、成绩分布（<60/60-69/70-79/80-89/90-100）柱状图 |
+| 卡片信息 | 姓名 + 课程 + 进度 | 排名、状态标签（优秀≥80% / 达标≥50% / 待跟进）、课程门数、考试次数、最近学习 |
+| 详情 | 单门课程 | 该生全部课程逐门列出进度与分数 |
+
+实现方式：只改客户端 `TeacherStudentsScreen.kt`，沿用现有接口，不新增协议、不引入图表库（柱状图用 Compose 布局自绘），未改动任何已有用户与业务数据。
+
+### 12.3 演示数据（真实入库，可 SQL 对照）
+
+新增 8 名学员：`zhangming`、`lisiyuan`、`wangqi`、`chenyu`、`zhaolin`、`sunhao`、`zhoujia`、`wuting`，
+统一密码 `Student123456`（哈希复用演示账号，可直接登录），共 21 条选课、20 组学习进度、12 份已批阅答卷。
+按学生聚合后的口径：
+
+| 学员 | 课程数 | 平均完成率 | 平均分 | 最近学习 |
+|---|---|---|---|---|
+| 张明 | 3 | 90% | 90 | 2 小时内 |
+| 周佳 | 4 | 88% | 91 | 1 小时内 |
+| 陈宇 | 3 | 83% | 90 | 5 小时内 |
+| 李思远 | 2 | 67% | 78 | 1 天前 |
+| 赵琳 | 2 | 67% | 52 | 9 天前 |
+| 孙浩 | 2 | 47% | 52 | 12 天前 |
+| 王琪 | 2 | 45% | 68 | 3 天前 |
+| 吴婷 | 2 | 24% | 58 | 2 天前 |
+| 演示学生（历史数据） | 14 | 20% | 70 | 20 小时前 |
+
+页面实测：**9 名学员、平均完成率 59%、考试平均分 72、近 7 日活跃 7 人**；
+完成率分布 0/2/2/2/3，成绩分布 3/1/2/0/3，与上表逐一吻合。
+
+### 12.4 验证
+
+| 项 | 结果 | 状态 |
+|---|---|---|
+| 单元测试 | 新增 6 个用例（去重、平均分口径、状态阈值、活跃判定、分档统计），全量 **9 suites / 65 tests / 0 failures** | PASS |
+| Lint | 0 errors / 18 warnings（与改造前一致，未新增问题） | PASS |
+| 真机/模拟器 | Android 16 模拟器安装 v1.2.0 后实测：指标卡、两张分布图、排序、课程筛选、详情弹窗均正常 | PASS |
+| 原始口径缺陷 | “14 名学生实为 1 人 14 条选课”已修复 | PASS |
+| 真机 | 仍无实体 Android 11 设备 | NOT VERIFIED |
+
+截图证据：`_shots3\64-students-new.png`（总览+图表）、`65-students-list.png`（学员列表）、
+`66-student-detail.png`（详情弹窗）、`67-sort-by-score.png`（按成绩排序）、`68-filter-empty.png`（课程筛选）。
+
