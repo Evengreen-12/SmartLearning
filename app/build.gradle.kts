@@ -33,8 +33,8 @@ android {
         // 项目目标版本：Android 11 (API 30)
         minSdk = 30
         targetSdk = 30
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.1.0"
 
         // 后端 Base URL 唯一配置点（勿在其他文件重复硬编码）。
         // 默认：模拟器访问宿主机 Tomcat（10.0.2.2:8080）。

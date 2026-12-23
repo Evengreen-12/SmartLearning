@@ -45,3 +45,10 @@ release/
 .DS_Store
 Thumbs.db
 .screenshots/
+
+# JVM 崩溃/回放日志（本地构建产生）
+hs_err_pid*.log
+replay_pid*.log
+
+# 交付目录（APK、截图、演示资源包按交付流程单独打包，不进仓库）
+deliver/
