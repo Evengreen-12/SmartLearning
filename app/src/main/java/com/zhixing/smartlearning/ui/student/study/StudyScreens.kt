@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -515,7 +516,10 @@ fun ExamTakingScreen(
                     Spacer(modifier = Modifier.weight(1f))
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        // 键盘弹出时把「上一题 / 下一题 / 提交」顶到键盘上方，避免文字输入时按钮被遮挡
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .imePadding(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         OutlinedButton(
@@ -1329,3 +1333,4 @@ fun LiveClassScreen(
         }
     }
 }
+

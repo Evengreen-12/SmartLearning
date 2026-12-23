@@ -1,5 +1,7 @@
 package com.zhixing.smartlearning.ui.student.study
 
+import androidx.compose.ui.graphics.Color
+import coil.compose.SubcomposeAsyncImage
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Person
@@ -82,6 +85,7 @@ fun StudyScreen(
     onOpenScores: () -> Unit,
     onOpenWrongAnswers: () -> Unit,
     onOpenLive: () -> Unit,
+    onOpenCheckins: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -238,6 +242,18 @@ fun StudyScreen(
                                 onClick = onOpenWrongAnswers,
                                 modifier = Modifier.weight(1f)
                             )
+                            StudyToolCard(
+                                icon = Icons.Outlined.CheckCircle,
+                                title = "课堂签到",
+                                description = "开放时间内一键签到",
+                                onClick = onOpenCheckins,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             StudyToolCard(
                                 icon = Icons.Outlined.LiveTv,
                                 title = stringResource(R.string.study_tool_live),
@@ -438,43 +454,68 @@ private fun StudyCourseCard(
 
 @Composable
 private fun StudyCourseCover(course: Course) {
-    val context = LocalContext.current
-    val coverResId = remember(course.id) {
-        val resName = course.id.lowercase().replace(Regex("[^a-z0-9_]"), "_")
-        // 纯数字 ID 会被 getIdentifier 误当成资源 ID 解析，这里只查找旧式带字母的资源名
-        if (resName.any { it in 'a'..'z' }) {
-            context.resources.getIdentifier(resName, "drawable", context.packageName)
-        } else {
-            0
-        }
-    }
+    val coverUrl = course.coverUrl?.takeIf { it.isNotBlank() }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .background(
                 Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        MaterialTheme.colorScheme.surfaceVariant
-                    )
+                    listOf(Color(0xFF1D4E89), Color(0xFF2E7BC8))
                 )
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (coverResId != 0) {
-            Image(
-                painter = painterResource(coverResId),
+        if (coverUrl == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF1D4E89), Color(0xFF2E7BC8))
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = course.title.take(1),
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+            }
+        } else {
+            SubcomposeAsyncImage(
+                model = coverUrl,
                 contentDescription = stringResource(R.string.courses_cover_desc),
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Outlined.AutoStories,
-                contentDescription = stringResource(R.string.courses_cover_desc),
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.fillMaxSize(),
+                loading = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    )
+                },
+                error = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF1D4E89), Color(0xFF2E7BC8))
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = course.title.take(1),
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                }
             )
         }
     }

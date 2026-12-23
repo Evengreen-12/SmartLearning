@@ -69,6 +69,7 @@ import com.zhixing.smartlearning.ui.student.study.ExamTakingScreen
 import com.zhixing.smartlearning.ui.student.study.LiveClassScreen
 import com.zhixing.smartlearning.ui.student.study.LiveWatchScreen
 import com.zhixing.smartlearning.ui.student.study.ScoreCenterScreen
+import com.zhixing.smartlearning.ui.student.study.StudentCheckinScreen
 import com.zhixing.smartlearning.ui.student.study.StudyScreen
 import com.zhixing.smartlearning.ui.student.study.WrongAnswersScreen
 
@@ -260,7 +261,8 @@ fun StudentShell(onLogout: () -> Unit) {
                     onOpenWrongAnswers = {
                         navController.navigate(StudentDestination.StudyWrongAnswers.route)
                     },
-                    onOpenLive = { navController.navigate(StudentDestination.StudyLive.route) }
+                    onOpenLive = { navController.navigate(StudentDestination.StudyLive.route) },
+                    onOpenCheckins = { navController.navigate(StudentDestination.Checkins.route) }
                 )
             }
 
@@ -385,6 +387,11 @@ fun StudentShell(onLogout: () -> Unit) {
             }
 
             // 直播课堂
+            // 课堂签到
+            composable(StudentDestination.Checkins.route) {
+                StudentCheckinScreen(onBack = { navController.popBackStack() })
+            }
+
             composable(StudentDestination.StudyLive.route) {
                 LiveClassScreen(
                     onBack = { navController.popBackStack() },

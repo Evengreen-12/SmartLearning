@@ -84,7 +84,6 @@ import com.zhixing.smartlearning.data.model.NoteItem
 import com.zhixing.smartlearning.data.model.WatchSegment
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
-import com.zhixing.smartlearning.ui.components.tryOpenMaterial
 import com.zhixing.smartlearning.util.AppScope
 import android.widget.Toast
 import kotlinx.coroutines.delay
@@ -594,27 +593,14 @@ private fun VideoTopBar(title: String, onBack: () -> Unit) {
 
 @Composable
 private fun MaterialRow(material: LessonMaterial) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var opening by remember { mutableStateOf(false) }
+    var previewing by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
-            .clickable(enabled = !opening) {
-                opening = true
-                scope.launch {
-                    try {
-                        tryOpenMaterial(context, material.id, material.name, material.fileType) { msg ->
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                        }
-                    } finally {
-                        opening = false
-                    }
-                }
-            }
+            .clickable { previewing = true }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -629,6 +615,14 @@ private fun MaterialRow(material: LessonMaterial) {
             text = material.name,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onBackground
+        )
+    }
+    if (previewing) {
+        com.zhixing.smartlearning.ui.components.MaterialViewerDialog(
+            resourceId = material.id,
+            name = material.name,
+            fileType = material.fileType,
+            onDismiss = { previewing = false }
         )
     }
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zhixing.smartlearning.R
+import com.zhixing.smartlearning.ui.components.MarkdownText
 import com.zhixing.smartlearning.data.repository.AiRepository
 import com.zhixing.smartlearning.ui.student.home.SimpleTopBar
 import kotlinx.coroutines.launch
@@ -184,17 +186,28 @@ private fun AssistantBubble(text: String, fromUser: Boolean, failed: Boolean) {
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
         ) {
-            Text(
-                text = text,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Normal,
-                color = when {
-                    fromUser -> MaterialTheme.colorScheme.onPrimary
-                    failed -> MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-            )
+val bubbleColor = when {
+                fromUser -> MaterialTheme.colorScheme.onPrimary
+                failed -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.onSurface
+            }
+            if (fromUser) {
+                Text(
+                    text = text,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Normal,
+                    color = bubbleColor
+                )
+            } else {
+                // 大模型回答按 Markdown 渲染（标题 / 列表 / 代码块），避免直接暴露 ### 与 ``` 语法
+                MarkdownText(
+                    markdown = text,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    color = bubbleColor
+                )
+            }
         }
     }
 }
+

@@ -1,6 +1,12 @@
 package com.zhixing.smartlearning.ui.student.home
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Color
+import com.zhixing.smartlearning.ui.theme.BrandInk
+import com.zhixing.smartlearning.ui.theme.CardStroke
+import com.zhixing.smartlearning.ui.theme.StudentHeroEnd
+import com.zhixing.smartlearning.ui.theme.StudentHeroStart
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -231,20 +237,29 @@ private fun GreetingBar(displayName: String, unreadCount: Int, onBellClick: () -
         if (LocalTime.now().hour < 12) R.string.home_greeting_morning else R.string.home_greeting_afternoon
     }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(StudentHeroStart, StudentHeroEnd)
+                )
+            )
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(46.dp)
+                .size(44.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(Color.White.copy(alpha = 0.22f)),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = displayName.take(1),
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary
+                fontWeight = FontWeight.Bold,
+                color = Color.White
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -252,7 +267,8 @@ private fun GreetingBar(displayName: String, unreadCount: Int, onBellClick: () -
             Text(
                 text = "${stringResource(greetingRes)}，$displayName",
                 style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -260,7 +276,7 @@ private fun GreetingBar(displayName: String, unreadCount: Int, onBellClick: () -
             Text(
                 text = stringResource(R.string.home_greeting_subtitle),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = Color.White.copy(alpha = 0.85f)
             )
         }
         IconButton(onClick = onBellClick) {
@@ -271,7 +287,7 @@ private fun GreetingBar(displayName: String, unreadCount: Int, onBellClick: () -
                 Icon(
                     imageVector = Icons.Outlined.NotificationsNone,
                     contentDescription = stringResource(R.string.home_notification_desc),
-                    tint = MaterialTheme.colorScheme.onBackground
+                    tint = Color.White
                 )
                 if (unreadCount > 0) {
                     Box(
@@ -279,7 +295,7 @@ private fun GreetingBar(displayName: String, unreadCount: Int, onBellClick: () -
                             .align(Alignment.TopEnd)
                             .size(9.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.error)
+                            .background(Color(0xFFFFB4A2))
                     )
                 }
             }
@@ -316,44 +332,36 @@ private fun StatsRow(stats: StudyStats) {
 
 @Composable
 private fun StatCard(label: String, value: String, unit: String, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, CardStroke, RoundedCornerShape(14.dp))
+            .padding(vertical = 12.dp, horizontal = 10.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 14.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(2.dp))
-                Text(
-                    text = unit,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 2.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = BrandInk
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Text(
+                text = unit,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
     }
 }
-
 @Composable
 private fun SectionHeader(title: String, actionText: String? = null, onAction: (() -> Unit)? = null) {
     Row(
