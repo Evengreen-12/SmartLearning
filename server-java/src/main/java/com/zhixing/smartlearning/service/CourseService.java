@@ -199,24 +199,31 @@ public final class CourseService {
             record Scored(CourseDao.CourseRow course, String reason, double score) {
             }
             List<Scored> scored = new ArrayList<>();
+           //算法一：首页规则打分        
+           //规则 1：已订阅的课程直接不推荐
             for (CourseDao.CourseRow row : all) {
                 if (enrolled.contains(row.id())) {
                     continue;
                 }
+            //基础分 = 热度换算， 热度/100×10 
                 double score = row.popularity() / 100d * 10;
                 String reason = "本课程近期热度较高";
+            //规则 3：命中用户选的兴趣类目，加 40 分 
                 if (row.categoryId() != null && interestIds.contains(row.categoryId())) {
                     score += 40;
                     reason = "与你选择的兴趣方向「" + row.categoryName() + "」匹配";
+               //规则 4：命中已订阅课程的类目，加 30 分
                 } else if (row.categoryId() != null && historyCategories.contains(row.categoryId())) {
                     score += 30;
                     reason = "根据你已订阅的「" + row.categoryName() + "」类课程推荐";
+                //规则 5：命中最近学习类目，加 20 分
                 } else if (row.categoryId() != null && row.categoryId().equals(recentCategory)) {
                     score += 20;
                     reason = "继续探索你最近学习的「" + row.categoryName() + "」类课程";
                 }
                 scored.add(new Scored(row, reason, score));
             }
+            //规则 6：排序取前 4
             scored.sort(Comparator.comparingDouble(Scored::score).reversed()
                     .thenComparing(s -> s.course().popularity(), Comparator.reverseOrder()));
             List<CourseDtos.RecommendationDto> result = new ArrayList<>();
@@ -231,6 +238,7 @@ public final class CourseService {
             return result;
         });
     }
+    
 
     // ------------------------------------------------------------------
     // 视频学习

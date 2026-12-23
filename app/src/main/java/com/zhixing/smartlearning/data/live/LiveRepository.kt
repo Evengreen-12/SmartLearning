@@ -97,6 +97,26 @@ object LiveRepository {
     suspend fun sendLiveMessage(roomId: String, content: String): Result<LiveMessageDto> =
         safeCall { api.sendMessage(roomId, SendLiveMessageRequestDto(content)) }
 
+    /** 当前在线学生人数。 */
+    suspend fun getOnline(roomId: String): Result<LiveOnlineDto> =
+        safeCall { api.getOnline(roomId) }
+
+    /** 学生申请连麦（幂等：已有待审批记录时直接返回该记录）。 */
+    suspend fun applyCohost(roomId: String): Result<LiveCohostDto> =
+        safeCall { api.applyCohost(roomId) }
+
+    suspend fun getCohostList(roomId: String): Result<List<LiveCohostDto>> =
+        safeCall { api.getCohostList(roomId) }
+
+    suspend fun approveCohost(roomId: String, requestId: Long): Result<LiveCohostDto> =
+        safeCall { api.approveCohost(roomId, requestId) }
+
+    suspend fun rejectCohost(roomId: String, requestId: Long): Result<LiveCohostDto> =
+        safeCall { api.rejectCohost(roomId, requestId) }
+
+    suspend fun endCohost(roomId: String, requestId: Long): Result<LiveCohostDto> =
+        safeCall { api.endCohost(roomId, requestId) }
+
     /** 建立直播间弹幕 WebSocket 连接（自动重连，需在页面销毁时调用 close()）。 */
     fun openChatSocket(roomId: String, listener: LiveChatSocket.Listener): LiveChatSocket {
         val socket = LiveChatSocket(

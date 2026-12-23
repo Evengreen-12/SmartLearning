@@ -32,10 +32,10 @@ public final class UserBehaviorDao {
     /** 各行为的隐式评分权重。 */
     public static double weightOf(String behaviorType) {
         return switch (behaviorType) {
-            case TYPE_VIEW_VIDEO -> 2.0;
-            case TYPE_COMPLETE_LESSON -> 4.0;
-            case TYPE_EXAM_SUBMIT -> 5.0;
-            case TYPE_BROWSE -> 1.0;
+            case TYPE_VIEW_VIDEO -> 2.0;//看视频 2
+            case TYPE_COMPLETE_LESSON -> 4.0;//完成课时 4
+            case TYPE_EXAM_SUBMIT -> 5.0;//交卷 5
+            case TYPE_BROWSE -> 1.0; //浏览 1
             default -> 0.0;
         };
     }
@@ -79,6 +79,7 @@ public final class UserBehaviorDao {
      * 用户 - 课程隐式评分矩阵：map[userId] -> map[courseId] -> 累计权重。
      * 全量构建，由定时任务调用，接口请求不触发本查询。
      */
+    //第一步：构建评分矩阵，矩阵里一个格子 = 某人对某课的累计兴趣强度。
     public static Map<Long, Map<Long, Double>> loadRatingMatrix(Connection connection)
             throws SQLException {
         String sql = "SELECT user_id, course_id, SUM(weight) AS score FROM user_behavior_log "

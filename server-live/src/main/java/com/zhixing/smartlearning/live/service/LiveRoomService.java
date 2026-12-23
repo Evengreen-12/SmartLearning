@@ -32,6 +32,7 @@ public class LiveRoomService {
     private final LiveRoomMapper liveRoomMapper;
     private final CourseMapper courseMapper;
     private final CoursePermissionService coursePermissionService;
+    private final LiveCohostService liveCohostService;
     private final ZegoToken04Service zegoToken04Service;
     private final ZegoProperties zegoProperties;
     private final ObjectMapper objectMapper;
@@ -126,12 +127,19 @@ public class LiveRoomService {
         return LiveRoomResponse.from(room, course != null ? course.getTitle() : room.getCourseId());
     }
 
-    /** 生成 ZEGO Token04：教师获得推流权限（privilege 2=1），学生仅获得拉流/登录权限（privilege 2=0）。 */
+    /**
+     * 生成 ZEGO Token04：
+     * - 授课教师：推流权限（privilege 2=1），推自己的直播流；
+     * - 已获审批的连麦学生：推流权限，推连麦流 {roomId}_cohost_{userId}；
+     * - 其他学生：仅登录/拉流权限。
+     */
     public ZegoTokenResponse generateToken(AuthUser user, String roomId, String streamId) {
         LiveRoom room = findRoomByRoomId(roomId);
         coursePermissionService.requireRoomAccess(user, room);
 
-        boolean canPublish = user.isTeacher() && Objects.equals(room.getTeacherId(), user.id());
+        boolean isOwner = user.isTeacher() && Objects.equals(room.getTeacherId(), user.id());
+        boolean cohostApproved = user.isStudent() && liveCohostService.hasApproved(room.getRoomId(), user.id());
+        boolean canPublish = isOwner || cohostApproved;
         String zegoUserId = "user_" + user.id();
 
         Map<String, Object> privilege = new LinkedHashMap<>();
@@ -141,8 +149,14 @@ public class LiveRoomService {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("room_id", room.getRoomId());
         payload.put("privilege", privilege);
-        String effectiveStreamId = streamId != null && !streamId.isBlank()
-                ? streamId.trim() : LiveRoomResponse.streamIdOf(room.getRoomId());
+        String effectiveStreamId;
+        if (cohostApproved) {
+            effectiveStreamId = LiveCohostService.streamIdOf(room.getRoomId(), user.id());
+        } else if (isOwner && streamId != null && !streamId.isBlank()) {
+            effectiveStreamId = streamId.trim();
+        } else {
+            effectiveStreamId = LiveRoomResponse.streamIdOf(room.getRoomId());
+        }
         List<String> streamIds = canPublish ? List.of(effectiveStreamId) : null;
         payload.put("stream_id_list", streamIds);
 

@@ -1,6 +1,7 @@
 package com.zhixing.smartlearning.live.ws;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zhixing.smartlearning.live.security.AuthUser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -10,6 +11,9 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -37,6 +41,7 @@ public class LiveWebSocketHandler extends TextWebSocketHandler {
             return;
         }
         roomSessions.computeIfAbsent(roomId, key -> ConcurrentHashMap.newKeySet()).add(session);
+        broadcastOnline(roomId);
     }
 
     @Override
@@ -52,6 +57,7 @@ public class LiveWebSocketHandler extends TextWebSocketHandler {
                 roomSessions.remove(roomId);
             }
         }
+        broadcastOnline(roomId);
     }
 
     @Override
@@ -87,6 +93,35 @@ public class LiveWebSocketHandler extends TextWebSocketHandler {
                 safeClose(session);
             }
         }
+    }
+
+    /** 当前直播间在线学生数（按学生 userId 去重，教师不计入）。 */
+    public int studentOnlineCount(String roomId) {
+        Set<WebSocketSession> sessions = roomSessions.get(roomId);
+        if (sessions == null || sessions.isEmpty()) {
+            return 0;
+        }
+        Set<Long> students = new HashSet<>();
+        for (WebSocketSession session : sessions) {
+            if (!session.isOpen()) {
+                continue;
+            }
+            Object attr = session.getAttributes().get(ATTR_USER);
+            if (attr instanceof AuthUser user && user.isStudent() && user.id() != null) {
+                students.add(user.id());
+            }
+        }
+        return students.size();
+    }
+
+    /** 在线人数变化时向房间内所有人推送 ONLINE 事件（只统计学生）。 */
+    private void broadcastOnline(String roomId) {
+        int online = studentOnlineCount(roomId);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("type", "ONLINE");
+        payload.put("roomId", roomId);
+        payload.put("online", online);
+        broadcast(roomId, payload);
     }
 
     private void safeClose(WebSocketSession session) {

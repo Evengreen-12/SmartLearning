@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
@@ -44,6 +46,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,12 +66,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.zhixing.smartlearning.data.auth.AuthServiceLocator
 import com.zhixing.smartlearning.data.live.LiveChatSocket
+import com.zhixing.smartlearning.data.live.LiveCohostDto
 import com.zhixing.smartlearning.data.live.LiveMessageDto
+import com.zhixing.smartlearning.data.live.LiveOnlineDto
 import com.zhixing.smartlearning.data.live.LiveRepository
 import com.zhixing.smartlearning.data.live.LiveRoomDto
 import com.zhixing.smartlearning.data.live.ZegoHelper
 import com.zhixing.smartlearning.data.live.toChatMessage
 import com.zhixing.smartlearning.data.model.LiveChatMessage
+import com.zhixing.smartlearning.ui.components.DanmakuEntry
+import com.zhixing.smartlearning.ui.components.LiveDanmakuOverlay
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
 import com.zhixing.smartlearning.ui.components.ZhxConfirmDialog
@@ -131,11 +139,41 @@ fun TeacherLiveStartScreen(
     var pendingStartAfterPermission by remember { mutableStateOf(false) }
     var startToken by remember { mutableIntStateOf(0) }
 
+    // 在线人数（按学生去重，WebSocket 实时推送 + 定时兜底）
+    var onlineCount by remember { mutableIntStateOf(0) }
+    // 弹幕浮层
+    var danmakuEntries by remember { mutableStateOf<List<DanmakuEntry>>(emptyList()) }
+    var danmakuSeq by remember { mutableLongStateOf(0L) }
+    // 连麦申请与已接通列表
+    var cohostRequests by remember { mutableStateOf<List<LiveCohostDto>>(emptyList()) }
+    var cohostError by remember { mutableStateOf<String?>(null) }
+    val cohostViews = remember { mutableStateMapOf<Long, TextureView>() }
+    val playedCohosts = remember { mutableStateMapOf<Long, String>() }
+
     val room = (pageState as? PageState.Success)?.data
 
     fun mergeMessage(chat: LiveChatMessage) {
         messages = (messages.filterNot { it.id == chat.id } + chat)
             .sortedBy { it.id.toLongOrNull() ?: 0L }
+    }
+
+    fun pushDanmaku(author: String, content: String, isTeacher: Boolean) {
+        if (content.isBlank()) return
+        val entry = DanmakuEntry(
+            id = System.nanoTime(),
+            text = content,
+            author = author,
+            isTeacher = isTeacher,
+            lane = (danmakuSeq++ % 3L).toInt()
+        )
+        danmakuEntries = (danmakuEntries + entry).takeLast(24)
+    }
+
+    /** 拉取连麦列表（教师视角：待审批 + 已接通）并同步在线人数。 */
+    suspend fun refreshCohost() {
+        val roomId = (pageState as? PageState.Success)?.data?.roomId ?: return
+        LiveRepository.getCohostList(roomId).onSuccess { list -> cohostRequests = list }
+        LiveRepository.getOnline(roomId).onSuccess { onlineCount = it.online }
     }
 
     val chatListener = remember {
@@ -147,6 +185,16 @@ fun TeacherLiveStartScreen(
 
             override fun onMessage(message: LiveMessageDto) {
                 mergeMessage(message.toChatMessage(currentUserId))
+                pushDanmaku(message.author, message.content, message.isTeacher)
+            }
+
+            override fun onOnline(online: LiveOnlineDto) {
+                onlineCount = online.online
+            }
+
+            override fun onCohost(event: LiveCohostDto) {
+                // 收到任何连麦状态变化都以服务端列表为准刷新，保证多人连麦一致
+                scope.launch { refreshCohost() }
             }
 
             override fun onClosed() {
@@ -276,6 +324,8 @@ fun TeacherLiveStartScreen(
             messages = LiveRepository.getLiveMessages(loaded.roomId)
                 .getOrElse { emptyList() }
                 .map { it.toChatMessage(currentUserId) }
+            onlineCount = LiveRepository.getOnline(loaded.roomId).getOrNull()?.online ?: onlineCount
+            cohostRequests = LiveRepository.getCohostList(loaded.roomId).getOrElse { emptyList() }
             phase = when (loaded.status) {
                 0 -> StreamPhase.IDLE
                 1 -> StreamPhase.LIVE
@@ -322,6 +372,69 @@ fun TeacherLiveStartScreen(
                 delay(1000)
                 elapsedSeconds++
             }
+        }
+    }
+
+    // 连麦列表与在线人数兜底轮询：WebSocket 事件驱动为主，每 5 秒对齐一次
+    LaunchedEffect(phase) {
+        if (phase == StreamPhase.LIVE) {
+            while (true) {
+                refreshCohost()
+                delay(5000)
+            }
+        }
+    }
+
+    // 已接通的学生：拉取他们的连麦流到小窗；取消连麦则停止拉流
+    LaunchedEffect(cohostRequests, zegoEngine, phase, cohostViews.size) {
+        val engine = zegoEngine ?: return@LaunchedEffect
+        val approved = cohostRequests.filter { it.isApproved }
+        approved.forEach { request ->
+            val view = cohostViews[request.requestId]
+            if (view != null && playedCohosts[request.requestId] != request.streamId) {
+                runCatching {
+                    engine.startPlayingStream(
+                        request.streamId,
+                        ZegoCanvas(view).apply { viewMode = ZegoViewMode.ASPECT_FILL }
+                    )
+                }
+                playedCohosts[request.requestId] = request.streamId
+            }
+        }
+        val aliveIds = approved.map { it.requestId }.toSet()
+        playedCohosts.keys.filterNot { it in aliveIds }.forEach { requestId ->
+            runCatching { engine.stopPlayingStream(playedCohosts[requestId] ?: "") }
+            playedCohosts.remove(requestId)
+        }
+    }
+
+    fun approveCohost(requestId: Long) {
+        val roomId = room?.roomId ?: return
+        cohostError = null
+        scope.launch {
+            LiveRepository.approveCohost(roomId, requestId)
+                .onSuccess { refreshCohost() }
+                .onFailure { cohostError = it.message }
+        }
+    }
+
+    fun rejectCohost(requestId: Long) {
+        val roomId = room?.roomId ?: return
+        cohostError = null
+        scope.launch {
+            LiveRepository.rejectCohost(roomId, requestId)
+                .onSuccess { refreshCohost() }
+                .onFailure { cohostError = it.message }
+        }
+    }
+
+    fun endCohost(requestId: Long) {
+        val roomId = room?.roomId ?: return
+        cohostError = null
+        scope.launch {
+            LiveRepository.endCohost(roomId, requestId)
+                .onSuccess { refreshCohost() }
+                .onFailure { cohostError = it.message }
         }
     }
 
@@ -438,6 +551,41 @@ fun TeacherLiveStartScreen(
                                 .clip(RoundedCornerShape(50))
                                 .background(Color.Black.copy(alpha = 0.55f))
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                        // 在线学生人数（实时）
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.People,
+                                contentDescription = null,
+                                tint = Color(0xFFFF6B6B),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "在线 $onlineCount 人",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White
+                            )
+                        }
+                        // 抖音式弹幕浮层
+                        LiveDanmakuOverlay(
+                            entries = danmakuEntries,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(110.dp)
+                                .align(Alignment.TopStart)
+                                .padding(top = 42.dp),
+                            onEntryFinished = { id ->
+                                danmakuEntries = danmakuEntries.filterNot { it.id == id }
+                            }
                         )
                     }
                 }
@@ -593,6 +741,152 @@ fun TeacherLiveStartScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+
+                // 连麦管理：待审批 + 已接通（支持多人同时连麦）
+                val pendingList = cohostRequests.filter { it.isPending }
+                val approvedList = cohostRequests.filter { it.isApproved }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.Mic,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "连麦管理",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "待审批 ${pendingList.size} · 连麦中 ${approvedList.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (cohostError != null) {
+                            Text(
+                                text = cohostError ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        if (pendingList.isEmpty() && approvedList.isEmpty()) {
+                            Text(
+                                text = if (phase == StreamPhase.LIVE) {
+                                    "暂无学生申请连麦，学生点击「申请连麦」后会出现在这里"
+                                } else {
+                                    "开播后可接收学生连麦申请"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        pendingList.forEach { request ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = request.userName.ifBlank { "学生 ${request.userId}" },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Text(
+                                        text = "申请时间 ${formatChatTime(request.createTime)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(onClick = { rejectCohost(request.requestId) }) {
+                                    Text(
+                                        text = "拒绝",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Button(
+                                    onClick = { approveCohost(request.requestId) },
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(text = "同意连麦")
+                                }
+                            }
+                        }
+                        if (approvedList.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                approvedList.forEach { request ->
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.width(96.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(128.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color.Black)
+                                        ) {
+                                            AndroidView(
+                                                factory = { ctx ->
+                                                    TextureView(ctx).also { view ->
+                                                        cohostViews[request.requestId] = view
+                                                    }
+                                                },
+                                                update = { view ->
+                                                    cohostViews[request.requestId] = view
+                                                },
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            Text(
+                                                text = "连麦中",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(4.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.error)
+                                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = request.userName.ifBlank { "学生 ${request.userId}" },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        TextButton(onClick = { endCohost(request.requestId) }) {
+                                            Text(
+                                                text = "挂断",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -839,4 +1133,13 @@ private fun formatElapsed(totalSeconds: Int): String {
     } else {
         String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
     }
+}
+
+/** 把后端 ISO-8601（UTC）时间格式化为本地 HH:mm。 */
+private fun formatChatTime(raw: String?): String {
+    if (raw.isNullOrBlank()) return "刚刚"
+    return runCatching {
+        val local = java.time.Instant.parse(raw).atZone(java.time.ZoneId.systemDefault())
+        String.format(Locale.getDefault(), "%02d:%02d", local.hour, local.minute)
+    }.getOrElse { raw.take(16).replace('T', ' ') }
 }

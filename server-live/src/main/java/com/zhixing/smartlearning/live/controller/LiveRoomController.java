@@ -33,6 +33,23 @@ public class LiveRoomController {
 
     private final LiveRoomService liveRoomService;
     private final LiveMessageService liveMessageService;
+    private final com.zhixing.smartlearning.live.ws.LiveWebSocketHandler liveWebSocketHandler;
+
+    /** 直播间在线学生数（按 WebSocket 在线连接中的学生去重，教师不计入）。 */
+    @GetMapping("/{roomId}/online")
+    public java.util.Map<String, Object> online(
+            @PathVariable String roomId,
+            HttpServletRequest httpRequest
+    ) {
+        // 复用权限校验：无权限用户直接 403
+        liveRoomService.getRoom(currentUser(httpRequest), roomId);
+        int online = liveWebSocketHandler.studentOnlineCount(roomId);
+        java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("type", "ONLINE");
+        payload.put("roomId", roomId);
+        payload.put("online", online);
+        return payload;
+    }
 
     /** 历史弹幕查询（增量 afterId 可选）。 */
     @GetMapping("/{roomId}/messages")

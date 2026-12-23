@@ -42,4 +42,35 @@ interface LiveApi {
         @Path("roomId") roomId: String,
         @Body body: SendLiveMessageRequestDto
     ): LiveMessageDto
+
+    /** 当前在线学生人数（去重）。 */
+    @GET("api/v1/live/rooms/{roomId}/online")
+    suspend fun getOnline(@Path("roomId") roomId: String): LiveOnlineDto
+
+    /** 学生申请连麦（重复申请幂等返回已有 pending 记录）。 */
+    @POST("api/v1/live/rooms/{roomId}/cohost/apply")
+    suspend fun applyCohost(@Path("roomId") roomId: String): LiveCohostDto
+
+    /** 连麦列表：教师看 pending + approved，学生看自己的记录。 */
+    @GET("api/v1/live/rooms/{roomId}/cohost")
+    suspend fun getCohostList(@Path("roomId") roomId: String): List<LiveCohostDto>
+
+    @POST("api/v1/live/rooms/{roomId}/cohost/{requestId}/approve")
+    suspend fun approveCohost(
+        @Path("roomId") roomId: String,
+        @Path("requestId") requestId: Long
+    ): LiveCohostDto
+
+    @POST("api/v1/live/rooms/{roomId}/cohost/{requestId}/reject")
+    suspend fun rejectCohost(
+        @Path("roomId") roomId: String,
+        @Path("requestId") requestId: Long
+    ): LiveCohostDto
+
+    /** 结束连麦：教师或学生本人均可。 */
+    @POST("api/v1/live/rooms/{roomId}/cohost/{requestId}/end")
+    suspend fun endCohost(
+        @Path("roomId") roomId: String,
+        @Path("requestId") requestId: Long
+    ): LiveCohostDto
 }

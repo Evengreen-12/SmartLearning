@@ -46,6 +46,8 @@ data class SendLiveMessageRequestDto(
 )
 
 data class LiveMessageDto(
+    /** 事件类型：CHAT 普通聊天 / ONLINE 在线人数 / COHOST 连麦状态。 */
+    @SerializedName("type") val type: String? = null,
     @SerializedName("id") val id: Long = 0,
     @SerializedName("roomId") val roomId: String = "",
     @SerializedName("userId") val userId: Long = 0,
@@ -55,4 +57,29 @@ data class LiveMessageDto(
     @SerializedName("createTime") val createTime: String? = null
 ) {
     val isTeacher: Boolean get() = role == "teacher"
+}
+
+/** 直播间在线人数事件（按学生去重统计）。 */
+data class LiveOnlineDto(
+    @SerializedName("type") val type: String = "ONLINE",
+    @SerializedName("roomId") val roomId: String = "",
+    @SerializedName("online") val online: Int = 0
+)
+
+/** 连麦申请 / 审批事件。status: pending / approved / rejected / ended。 */
+data class LiveCohostDto(
+    @SerializedName("type") val type: String = "COHOST",
+    /** apply / approved / rejected / ended / sync。 */
+    @SerializedName("action") val action: String = "",
+    @SerializedName("requestId") val requestId: Long = 0,
+    @SerializedName("roomId") val roomId: String = "",
+    @SerializedName("userId") val userId: Long = 0,
+    @SerializedName("userName") val userName: String = "",
+    @SerializedName("streamId") val streamId: String = "",
+    @SerializedName("status") val status: String = "",
+    @SerializedName("createTime") val createTime: String? = null,
+    @SerializedName("updateTime") val updateTime: String? = null
+) {
+    val isPending: Boolean get() = status == "pending"
+    val isApproved: Boolean get() = status == "approved"
 }

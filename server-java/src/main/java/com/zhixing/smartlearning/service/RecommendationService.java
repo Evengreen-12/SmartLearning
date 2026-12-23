@@ -152,6 +152,7 @@ public final class RecommendationService {
         });
     }
 
+//算法二：协同过滤
     /** CF 主体：余弦相似度 + Top-N 邻居 + 预测得分。 */
     private static List<RecommendationDao.RecommendationItem> computeCollaborativeItems(
             java.sql.Connection connection, long userId,
@@ -161,6 +162,7 @@ public final class RecommendationService {
             return new ArrayList<>();
         }
 
+        //第二步：只找有共同课程的用户当候选邻居
         // 1. 余弦相似度：仅遍历有共同课程的用户（其余用户相似度必然为 0）
         Map<Long, Double> coOccurrences = new HashMap<>();
         for (Long courseId : target.keySet()) {
@@ -180,6 +182,8 @@ public final class RecommendationService {
             double otherNorm = 0;
             Set<Long> union = new HashSet<>(target.keySet());
             union.addAll(other.keySet());
+            
+            //第三步：余弦相似度
             for (Long courseId : union) {
                 double a = target.getOrDefault(courseId, 0.0);
                 double b = other.getOrDefault(courseId, 0.0);
@@ -195,11 +199,12 @@ public final class RecommendationService {
                 }
             }
         }
+        //取相似度最高的 5 个邻居
         neighbors.sort(Map.Entry.<Long, Double>comparingByValue(Comparator.reverseOrder()));
         if (neighbors.size() > NEIGHBOR_LIMIT) {
             neighbors = neighbors.subList(0, NEIGHBOR_LIMIT);
         }
-
+    
         // 2. 预测得分：邻居交互过、目标用户未交互且未选课的课程
         Set<Long> enrolled;
         try {
@@ -208,6 +213,7 @@ public final class RecommendationService {
             enrolled = new HashSet<>();
         }
         Map<Long, Double> predicted = new HashMap<>();
+        //第五步：算预测分，预测分 = 相似度 * 课程兴趣强度
         for (Map.Entry<Long, Double> neighbor : neighbors) {
             double similarity = neighbor.getValue();
             Map<Long, Double> otherRatings = matrix.getOrDefault(neighbor.getKey(), new HashMap<>());

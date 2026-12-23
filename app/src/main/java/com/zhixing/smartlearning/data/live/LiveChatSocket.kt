@@ -25,6 +25,12 @@ class LiveChatSocket(
         fun onMessage(message: LiveMessageDto)
         fun onClosed()
         fun onFailure(message: String)
+
+        /** 在线人数事件（type=ONLINE）。 */
+        fun onOnline(online: LiveOnlineDto) {}
+
+        /** 连麦状态事件（type=COHOST）。 */
+        fun onCohost(event: LiveCohostDto) {}
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -48,10 +54,7 @@ class LiveChatSocket(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val dto = runCatching { gson.fromJson(text, LiveMessageDto::class.java) }.getOrNull()
-                if (dto != null) {
-                    mainHandler.post { listener.onMessage(dto) }
-                }
+                dispatch(text)
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -68,6 +71,25 @@ class LiveChatSocket(
                 scheduleReconnect()
             }
         })
+    }
+
+    /** 按 type 字段分发：ONLINE 在线人数、COHOST 连麦状态、其余按聊天消息处理。 */
+    private fun dispatch(text: String) {
+        val envelope = runCatching { gson.fromJson(text, LiveMessageDto::class.java) }.getOrNull() ?: return
+        when (envelope.type) {
+            "ONLINE" -> {
+                val online = runCatching { gson.fromJson(text, LiveOnlineDto::class.java) }.getOrNull()
+                    ?: LiveOnlineDto(online = envelope.id.toInt())
+                mainHandler.post { listener.onOnline(online) }
+            }
+
+            "COHOST" -> {
+                val cohost = runCatching { gson.fromJson(text, LiveCohostDto::class.java) }.getOrNull() ?: return
+                mainHandler.post { listener.onCohost(cohost) }
+            }
+
+            else -> mainHandler.post { listener.onMessage(envelope) }
+        }
     }
 
     private fun scheduleReconnect() {
