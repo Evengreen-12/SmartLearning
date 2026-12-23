@@ -54,7 +54,9 @@ fun TeacherShell(onLogout: () -> Unit) {
         TeacherDestination.StudentProgress.route,
         TeacherDestination.LiveManage.route,
         TeacherDestination.LiveStart.route,
-        TeacherDestination.DiscussionManage.route
+        TeacherDestination.DiscussionManage.route,
+        TeacherDestination.AnnouncementManage.route,
+        TeacherDestination.CheckinManage.route
     )
     val selectedRoute = when {
         currentRoute in courseSubRoutes -> TeacherDestination.Courses.route
@@ -159,7 +161,13 @@ fun TeacherShell(onLogout: () -> Unit) {
                     onOpenExams = { navController.navigate(TeacherDestination.ExamManage.route) },
                     onOpenStudents = { navController.navigate(TeacherDestination.StudentProgress.route) },
                     onOpenDiscussions = { navController.navigate(TeacherDestination.DiscussionManage.route) },
-                    onOpenLive = { navController.navigate(TeacherDestination.LiveManage.route) }
+                    onOpenLive = { navController.navigate(TeacherDestination.LiveManage.route) },
+                    onOpenAnnouncements = {
+                        navController.navigate(TeacherDestination.AnnouncementManage.route)
+                    },
+                    onOpenCheckins = {
+                        navController.navigate(TeacherDestination.CheckinManage.route)
+                    }
                 )
             }
 
@@ -205,6 +213,14 @@ fun TeacherShell(onLogout: () -> Unit) {
             }
 
             // T09 讨论管理
+            composable(TeacherDestination.AnnouncementManage.route) {
+                TeacherAnnouncementScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(TeacherDestination.CheckinManage.route) {
+                TeacherCheckinScreen(onBack = { navController.popBackStack() })
+            }
+
             composable(TeacherDestination.DiscussionManage.route) {
                 TeacherDiscussionManageScreen(onBack = { navController.popBackStack() })
             }

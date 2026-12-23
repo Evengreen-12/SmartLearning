@@ -4,7 +4,9 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +16,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -40,10 +44,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,7 +63,6 @@ import com.zhixing.smartlearning.data.model.TeacherMaterial
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
 import com.zhixing.smartlearning.ui.components.ZhxConfirmDialog
-import com.zhixing.smartlearning.ui.components.tryOpenMaterial
 import com.zhixing.smartlearning.ui.student.home.SimpleTopBar
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -70,6 +76,21 @@ private data class DeleteConfirm(
     val message: String,
     val onConfirm: () -> Unit
 )
+
+/** 待上传视频：系统选择器返回的真实文件 + 从媒体元数据读到的时长（可能为 null，由服务端探测兜底）。 */
+private data class VideoUploadTarget(
+    val lesson: TeacherLesson,
+    val file: com.zhixing.smartlearning.data.upload.PickedFile,
+    val durationSeconds: Int?
+)
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes <= 0 -> "大小未知"
+    bytes >= 1024L * 1024 * 1024 -> String.format(Locale.US, "%.2f GB", bytes / 1024.0 / 1024 / 1024)
+    bytes >= 1024L * 1024 -> String.format(Locale.US, "%.1f MB", bytes / 1024.0 / 1024)
+    bytes >= 1024L -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
+}
 
 /** T03 章节管理：维护课程章节与课时结构、排序、编辑与删除。 */
 @Composable
@@ -89,6 +110,11 @@ fun TeacherChapterScreen(
     var pendingLesson by remember { mutableStateOf<TeacherLesson?>(null) }
     var uploadingLessonId by remember { mutableStateOf<String?>(null) }
     var uploadNotice by remember { mutableStateOf<String?>(null) }
+    var uploadTarget by remember { mutableStateOf<VideoUploadTarget?>(null) }
+    var uploadProgress by remember { mutableFloatStateOf(0f) }
+    var failedUpload by remember { mutableStateOf<Pair<VideoUploadTarget, String>?>(null) }
+    var previewVideo by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val cancelFlag = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     suspend fun load() {
         try {
@@ -98,27 +124,77 @@ fun TeacherChapterScreen(
         }
     }
 
+    fun startVideoUpload(target: VideoUploadTarget) {
+        if (uploadTarget != null) return
+        uploadTarget = target
+        uploadingLessonId = target.lesson.id
+        uploadProgress = 0f
+        failedUpload = null
+        cancelFlag.set(false)
+        scope.launch {
+            try {
+                val dto = TeacherCourseRepository.uploadLessonVideo(
+                    context = context,
+                    lessonId = target.lesson.id,
+                    uri = target.file.uri,
+                    name = target.file.name,
+                    durationSeconds = target.durationSeconds,
+                    sizeBytes = target.file.sizeBytes,
+                    mimeType = target.file.mimeType,
+                    onProgress = { uploadProgress = it },
+                    isCancelled = { cancelFlag.get() }
+                )
+                uploadProgress = 1f
+                uploadNotice = "视频已上传：${dto.originalName ?: target.file.name}" +
+                    "（${dto.durationSeconds} 秒 · ${formatBytes(dto.fileSize)}）"
+                val play = dto.streamUrl
+                if (!play.isNullOrBlank()) {
+                    previewVideo = target.lesson.title to play
+                }
+                load()
+            } catch (e: com.zhixing.smartlearning.data.upload.UploadCancelledException) {
+                uploadNotice = "已取消上传"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = e.message.orEmpty()
+                if (message.contains("已取消")) {
+                    uploadNotice = "已取消上传"
+                } else {
+                    failedUpload = target to (message.ifBlank { "视频上传失败，请重试" })
+                }
+            } finally {
+                uploadTarget = null
+                uploadingLessonId = null
+            }
+        }
+    }
+
     val videoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
+        ActivityResultContracts.OpenDocument()
     ) { uri ->
         val lesson = pendingLesson
         pendingLesson = null
         if (uri == null || lesson == null) return@rememberLauncherForActivityResult
-        uploadingLessonId = lesson.id
-        scope.launch {
-            try {
-                TeacherCourseRepository.uploadLessonVideo(
-                    context = context,
-                    lessonId = lesson.id,
-                    uri = uri,
-                    name = queryDisplayName(context, uri) ?: "lesson-video.mp4"
-                )
-                uploadNotice = "视频已上传并绑定到「${lesson.title}」"
-                load()
-            } catch (e: Exception) {
-                uploadNotice = e.message ?: "视频上传失败"
-            } finally {
-                uploadingLessonId = null
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val file = com.zhixing.smartlearning.data.upload.FileMetaResolver.resolve(context, uri)
+        val ext = file.extension
+        when {
+            ext !in setOf("MP4") ->
+                failedUpload = VideoUploadTarget(lesson, file, null) to
+                    "仅支持 MP4 视频（当前文件：${if (ext.isBlank()) "未知格式" else ext}）"
+            file.sizeBytes > 200L * 1024 * 1024 ->
+                failedUpload = VideoUploadTarget(lesson, file, null) to
+                    "视频超过 200 MB 上限（当前 ${file.sizeText}），请压缩后再上传"
+            else -> {
+                val duration =
+                    com.zhixing.smartlearning.data.upload.FileMetaResolver
+                        .videoDurationSeconds(context, uri)
+                startVideoUpload(VideoUploadTarget(lesson, file, duration))
             }
         }
     }
@@ -248,7 +324,22 @@ fun TeacherChapterScreen(
                         },
                         onUploadVideo = { lesson ->
                             pendingLesson = lesson
-                            videoPicker.launch("video/*")
+                            videoPicker.launch(arrayOf("video/mp4"))
+                        },
+                        onPreviewVideo = { lesson ->
+                            scope.launch {
+                                try {
+                                    val videos = TeacherCourseRepository.lessonVideos(lesson.id)
+                                    val play = videos.firstOrNull()?.streamUrl
+                                    if (play.isNullOrBlank()) {
+                                        uploadNotice = "该课时暂无可预览的托管视频"
+                                    } else {
+                                        previewVideo = lesson.title to play
+                                    }
+                                } catch (e: Exception) {
+                                    uploadNotice = e.message ?: "获取视频信息失败"
+                                }
+                            }
                         },
                         uploadingLessonId = uploadingLessonId
                     )
@@ -315,6 +406,57 @@ fun TeacherChapterScreen(
             onDismiss = { deleteConfirm = null }
         )
     }
+
+    uploadTarget?.let { target ->
+        com.zhixing.smartlearning.ui.components.UploadProgressDialog(
+            title = "上传课时视频",
+            fileName = target.file.name,
+            detail = "课时「${target.lesson.title}」· ${target.file.sizeText}" +
+                (target.durationSeconds?.let { " · $it 秒" } ?: ""),
+            progress = uploadProgress,
+            onCancel = {
+                cancelFlag.set(true)
+                uploadNotice = "正在取消上传…"
+            }
+        )
+    }
+
+    failedUpload?.let { (target, message) ->
+        AlertDialog(
+            onDismissRequest = { failedUpload = null },
+            title = { Text(text = "视频上传未完成") },
+            text = {
+                Column {
+                    Text(text = message, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "${target.file.name} · ${target.file.sizeText}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val retry = target
+                    failedUpload = null
+                    startVideoUpload(retry)
+                }) { Text(text = "重试") }
+            },
+            dismissButton = {
+                TextButton(onClick = { failedUpload = null }) { Text(text = "关闭") }
+            },
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    }
+
+    previewVideo?.let { (title, url) ->
+        com.zhixing.smartlearning.ui.components.VideoPreviewDialog(
+            title = title,
+            streamPathOrUrl = url,
+            onDismiss = { previewVideo = null }
+        )
+    }
 }
 
 @Composable
@@ -332,6 +474,7 @@ private fun ChapterCard(
     onMoveLesson: (TeacherLesson, Boolean) -> Unit,
     onOpenLesson: (TeacherLesson) -> Unit,
     onUploadVideo: (TeacherLesson) -> Unit,
+    onPreviewVideo: (TeacherLesson) -> Unit = {},
     uploadingLessonId: String? = null
 ) {
     Card(
@@ -387,69 +530,80 @@ private fun ChapterCard(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     chapter.lessons.forEachIndexed { index, lesson ->
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { onOpenLesson(lesson) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(vertical = 6.dp)
                         ) {
-                            IconButton(
-                                onClick = { onMoveLesson(lesson, true) },
-                                enabled = index > 0
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowUp,
-                                    contentDescription = "上移课时",
-                                    tint = if (index > 0) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outlineVariant
-                                )
-                            }
-                            IconButton(
-                                onClick = { onMoveLesson(lesson, false) },
-                                enabled = index < chapter.lessons.lastIndex
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = "下移课时",
-                                    tint = if (index < chapter.lessons.lastIndex) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outlineVariant
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = lesson.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${lesson.durationMinutes} 分钟 · ${lesson.materials.size} 个资料 · " +
-                                        when {
-                                            uploadingLessonId == lesson.id -> "上传中…"
-                                            lesson.hasVideo -> "已有视频"
-                                            else -> "未上传视频"
-                                        },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (lesson.hasVideo) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            TextButton(
-                                onClick = { onUploadVideo(lesson) },
-                                enabled = uploadingLessonId != lesson.id
-                            ) {
-                                Text(text = if (lesson.hasVideo) "换视频" else "上传视频")
-                            }
-                            IconButton(onClick = { onEditLesson(lesson) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                LessonIndexBadge(index = index + 1)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(start = 10.dp)
+                                ) {
+                                    Text(
+                                        text = lesson.title,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${lesson.durationMinutes} 分钟 · ${lesson.materials.size} 个资料 · " +
+                                            when {
+                                                uploadingLessonId == lesson.id -> "上传中…"
+                                                lesson.hasVideo -> "已有视频"
+                                                else -> "未上传视频"
+                                            },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (lesson.hasVideo) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Icon(
                                     imageVector = Icons.Outlined.ChevronRight,
-                                    contentDescription = "编辑课时"
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                            TextButton(onClick = { onDeleteLesson(lesson) }) {
-                                Text(text = "删除", color = MaterialTheme.colorScheme.error)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(start = 34.dp, top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CompactAction(
+                                    text = "上移",
+                                    enabled = index > 0,
+                                    onClick = { onMoveLesson(lesson, true) }
+                                )
+                                CompactAction(
+                                    text = "下移",
+                                    enabled = index < chapter.lessons.lastIndex,
+                                    onClick = { onMoveLesson(lesson, false) }
+                                )
+                                if (lesson.hasVideo) {
+                                    CompactAction(text = "预览", onClick = { onPreviewVideo(lesson) })
+                                }
+                                CompactAction(
+                                    text = if (lesson.hasVideo) "换视频" else "上传视频",
+                                    enabled = uploadingLessonId != lesson.id,
+                                    onClick = { onUploadVideo(lesson) }
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
+                                CompactAction(
+                                    text = "删除",
+                                    color = MaterialTheme.colorScheme.error,
+                                    onClick = { onDeleteLesson(lesson) }
+                                )
                             }
                         }
                     }
@@ -582,7 +736,7 @@ private data class MaterialsData(
     val materials: List<TeacherMaterial>
 )
 
-/** T04 资料管理：查看课时资料，选择文件上传并模拟上传进度。 */
+/** T04 资料管理：查看课时资料，选择真实文件上传（进度取自实际发送字节），支持替换与删除。 */
 @Composable
 fun TeacherMaterialScreen(
     courseId: String,
@@ -599,6 +753,12 @@ fun TeacherMaterialScreen(
     var uploadMessage by remember { mutableStateOf<String?>(null) }
     var uploadError by remember { mutableStateOf<String?>(null) }
     var openingMaterialId by remember { mutableStateOf<String?>(null) }
+    var pendingUpload by remember { mutableStateOf<com.zhixing.smartlearning.data.upload.PickedFile?>(null) }
+    var uploadingName by remember { mutableStateOf("") }
+    var replacingMaterial by remember { mutableStateOf<TeacherMaterial?>(null) }
+    var deleteTarget by remember { mutableStateOf<TeacherMaterial?>(null) }
+    var previewMaterial by remember { mutableStateOf<TeacherMaterial?>(null) }
+    val cancelFlag = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     suspend fun load() {
         try {
@@ -624,61 +784,78 @@ fun TeacherMaterialScreen(
 
     LaunchedEffect(courseId, chapterId, lessonId) { load() }
 
-    fun startUpload(uri: Uri, name: String, type: String) {
+    fun startUpload(file: com.zhixing.smartlearning.data.upload.PickedFile, replaceId: String? = null) {
         if (uploading) return
+        pendingUpload = file
+        uploadingName = file.name
+        uploading = true
+        uploadError = null
+        uploadMessage = null
+        uploadProgress = 0f
+        cancelFlag.set(false)
         scope.launch {
-            uploading = true
-            uploadError = null
-            uploadMessage = null
-            uploadProgress = 0f
             try {
-                val upload = async {
-                    TeacherCourseRepository.uploadMaterial(
-                        context, courseId, chapterId, lessonId, uri, name, type
-                    )
-                }
-                var progress = 0.05f
-                while (!upload.isCompleted) {
-                    uploadProgress = progress.coerceAtMost(0.95f)
-                    delay(80)
-                    progress += 0.05f
-                }
-                upload.await()
+                TeacherCourseRepository.uploadMaterial(
+                    context = context,
+                    courseId = courseId,
+                    chapterId = chapterId,
+                    lessonId = lessonId,
+                    uri = file.uri,
+                    name = file.name,
+                    type = file.extension,
+                    sizeBytes = file.sizeBytes,
+                    mimeType = file.mimeType,
+                    onProgress = { uploadProgress = it },
+                    isCancelled = { cancelFlag.get() }
+                )
                 uploadProgress = 1f
-                uploadMessage = "上传成功：$name"
+                if (replaceId != null) {
+                    // 替换 = 删除旧资料 + 上传新文件，两步都真实落库；旧文件删除失败不回滚新文件
+                    runCatching { TeacherCourseRepository.deleteMaterial(replaceId) }
+                }
+                uploadMessage = "上传成功：${file.name}（${file.sizeText}）"
                 load()
+            } catch (e: com.zhixing.smartlearning.data.upload.UploadCancelledException) {
+                uploadError = "已取消上传"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                uploadError = e.message ?: "上传失败，请重试"
+                val message = e.message.orEmpty()
+                uploadError = if (message.contains("已取消")) "已取消上传" else message.ifBlank { "上传失败，请重试" }
             } finally {
                 uploading = false
+                pendingUpload = null
+                uploadingName = ""
             }
         }
     }
 
     val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        if (uri != null) {
-            val resolver = context.contentResolver
-            var displayName = "未命名文件"
-            var sizeBytes: Long? = null
-            resolver.query(uri, null, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (nameIndex >= 0) displayName = cursor.getString(nameIndex) ?: displayName
-                    if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) sizeBytes = cursor.getLong(sizeIndex)
-                }
-            }
-            val extension = displayName.substringAfterLast('.', "").uppercase(Locale.getDefault())
-            val allowed = setOf("PDF", "DOC", "DOCX", "PPT", "PPTX", "MP4", "ZIP", "TXT", "PNG", "JPG")
-            if (extension !in allowed) {
-                uploadError = "不支持的文件类型：${if (extension.isBlank()) "未知" else extension}（仅支持 PDF/DOC/PPT/MP4/ZIP/TXT/PNG/JPG）"
-            } else if (sizeBytes != null && sizeBytes > 100L * 1024 * 1024) {
-                uploadError = "文件超过 100 MB 限制，请选择较小的文件"
-            } else {
-                startUpload(uri, displayName, extension)
-            }
+        if (uri == null) {
+            replacingMaterial = null
+            return@rememberLauncherForActivityResult
+        }
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val file = com.zhixing.smartlearning.data.upload.FileMetaResolver.resolve(context, uri)
+        val extension = file.extension
+        val allowed = setOf(
+            "PDF", "DOC", "DOCX", "PPT", "PPTX", "XLS", "XLSX", "TXT", "PNG", "JPG", "JPEG"
+        )
+        val replaceId = replacingMaterial?.id
+        replacingMaterial = null
+        when {
+            extension !in allowed -> uploadError =
+                "不支持的文件类型：${if (extension.isBlank()) "未知" else extension}" +
+                    "（支持 PDF/DOC/DOCX/PPT/PPTX/XLS/XLSX/TXT/PNG/JPG）"
+            file.sizeBytes > 100L * 1024 * 1024 -> uploadError =
+                "文件超过 100 MB 限制（当前 ${file.sizeText}）"
+            else -> startUpload(file, replaceId)
         }
     }
 
@@ -717,7 +894,22 @@ fun TeacherMaterialScreen(
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
-                                    onClick = { picker.launch("*/*") },
+                                    onClick = {
+                                        replacingMaterial = null
+                                        picker.launch(
+                                            arrayOf(
+                                                "application/pdf",
+                                                "application/msword",
+                                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                                "application/vnd.ms-powerpoint",
+                                                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                                                "application/vnd.ms-excel",
+                                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                                "text/plain",
+                                                "image/*"
+                                            )
+                                        )
+                                    },
                                     enabled = !uploading,
                                     shape = RoundedCornerShape(50)
                                 ) {
@@ -732,10 +924,13 @@ fun TeacherMaterialScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "上传中 ${(uploadProgress * 100).toInt()}%",
+                                    text = "正在上传 ${uploadingName}：${(uploadProgress * 100).toInt()}%",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                TextButton(onClick = { cancelFlag.set(true) }) {
+                                    Text(text = "取消上传", color = MaterialTheme.colorScheme.error)
+                                }
                             }
                             uploadMessage?.let { message ->
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -778,20 +973,7 @@ fun TeacherMaterialScreen(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = openingMaterialId == null) {
-                                    openingMaterialId = material.id
-                                    scope.launch {
-                                        try {
-                                            tryOpenMaterial(
-                                                context, material.id, material.name, material.type
-                                            ) { msg ->
-                                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                                            }
-                                        } finally {
-                                            openingMaterialId = null
-                                        }
-                                    }
-                                },
+                                .clickable { previewMaterial = material },
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -822,6 +1004,31 @@ fun TeacherMaterialScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
+                                TextButton(
+                                    enabled = !uploading,
+                                    onClick = {
+                                        replacingMaterial = material
+                                        picker.launch(
+                                            arrayOf(
+                                                "application/pdf",
+                                                "application/msword",
+                                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                                "application/vnd.ms-powerpoint",
+                                                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                                                "application/vnd.ms-excel",
+                                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                                "text/plain",
+                                                "image/*"
+                                            )
+                                        )
+                                    }
+                                ) { Text(text = "替换") }
+                                TextButton(
+                                    enabled = !uploading,
+                                    onClick = { deleteTarget = material }
+                                ) {
+                                    Text(text = "删除", color = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                     }
@@ -829,6 +1036,46 @@ fun TeacherMaterialScreen(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
             }
         }
+    }
+
+    if (uploading) {
+        com.zhixing.smartlearning.ui.components.UploadProgressDialog(
+            title = "上传学习资料",
+            fileName = uploadingName,
+            detail = pendingUpload?.sizeText.orEmpty(),
+            progress = uploadProgress,
+            onCancel = { cancelFlag.set(true) }
+        )
+    }
+
+    previewMaterial?.let { material ->
+        com.zhixing.smartlearning.ui.components.MaterialViewerDialog(
+            resourceId = material.id,
+            name = material.name,
+            fileType = material.type,
+            onDismiss = { previewMaterial = null }
+        )
+    }
+
+    deleteTarget?.let { material ->        ZhxConfirmDialog(
+            title = "删除资料",
+            message = "确认删除「${material.name}」？删除后学生端将不再显示该资料，文件会从服务器移除。",
+            confirmText = "删除",
+            dismissText = "取消",
+            onConfirm = {
+                deleteTarget = null
+                scope.launch {
+                    try {
+                        TeacherCourseRepository.deleteMaterial(material.id)
+                        uploadMessage = "已删除：${material.name}"
+                        load()
+                    } catch (e: Exception) {
+                        uploadError = e.message ?: "删除失败，请重试"
+                    }
+                }
+            },
+            onDismiss = { deleteTarget = null }
+        )
     }
 }
 
@@ -844,3 +1091,48 @@ private fun queryDisplayName(context: android.content.Context, uri: android.net.
         null
     }
 }
+
+
+@Composable
+private fun LessonIndexBadge(index: Int) {
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = index.toString(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun CompactAction(
+    text: String,
+    enabled: Boolean = true,
+    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
+    onClick: () -> Unit
+) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        modifier = Modifier.height(32.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) color else MaterialTheme.colorScheme.outlineVariant
+        )
+    }
+}
+
+
+
+
+
+

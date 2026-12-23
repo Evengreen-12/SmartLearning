@@ -1,5 +1,8 @@
 package com.zhixing.smartlearning.ui.teacher
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,21 +19,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,27 +53,35 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.zhixing.smartlearning.R
-import com.zhixing.smartlearning.data.repository.TeacherCourseRepository
 import com.zhixing.smartlearning.data.model.CourseLevel
 import com.zhixing.smartlearning.data.model.TeacherCourse
 import com.zhixing.smartlearning.data.model.TeacherCourseStatus
+import com.zhixing.smartlearning.data.settings.ServerConfig
+import com.zhixing.smartlearning.data.repository.TeacherCourseRepository
+import com.zhixing.smartlearning.data.upload.FileMetaResolver
+import com.zhixing.smartlearning.data.upload.PickedFile
 import com.zhixing.smartlearning.ui.components.PageState
 import com.zhixing.smartlearning.ui.components.PageStateContent
 import com.zhixing.smartlearning.ui.components.ZhxConfirmDialog
 import kotlinx.coroutines.launch
 
-/** T02 课程管理：课程列表、筛选、搜索、创建/编辑、发布与下架。 */
+/** T02 课程管理：课程列表、筛选、搜索、创建/编辑（含封面上传）、发布、下架与删除。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeacherCoursesScreen(
     onOpenCourse: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pageState by remember { mutableStateOf<PageState<List<TeacherCourse>>>(PageState.Loading) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -74,6 +90,9 @@ fun TeacherCoursesScreen(
     var editingCourse by remember { mutableStateOf<TeacherCourse?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var unpublishTarget by remember { mutableStateOf<TeacherCourse?>(null) }
+    var deleteTarget by remember { mutableStateOf<TeacherCourse?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
 
     suspend fun load(showLoading: Boolean = true) {
         if (showLoading) pageState = PageState.Loading
@@ -85,6 +104,12 @@ fun TeacherCoursesScreen(
     }
 
     LaunchedEffect(Unit) { load() }
+
+    LaunchedEffect(notice) {
+        val text = notice ?: return@LaunchedEffect
+        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+        notice = null
+    }
 
     fun refresh() {
         if (isRefreshing) return
@@ -223,11 +248,12 @@ fun TeacherCoursesScreen(
                                             TeacherCourseRepository.publishCourse(course.id)
                                             load(showLoading = false)
                                         } catch (e: Exception) {
-                                            pageState = PageState.Error(e.message)
+                                            notice = e.message ?: "发布失败"
                                         }
                                     }
                                 },
-                                onUnpublish = { unpublishTarget = course }
+                                onUnpublish = { unpublishTarget = course },
+                                onDelete = { deleteTarget = course }
                             )
                         }
                     }
@@ -239,24 +265,43 @@ fun TeacherCoursesScreen(
     if (showEditor) {
         CourseEditDialog(
             initial = editingCourse,
+            saving = isSaving,
             onDismiss = { showEditor = false },
-            onSave = { title, description, category, level, publishNow, coverUrl ->
+            onSave = { title, description, category, level, publishNow, cover ->
                 scope.launch {
                     val editing = editingCourse
+                    isSaving = true
                     try {
-                        if (editing == null) {
+                        val courseId = if (editing == null) {
                             TeacherCourseRepository.createCourse(
-                                title, description, category, level, publishNow, coverUrl
+                                title, description, category, level, publishNow = false, coverUrl = null
                             )
                         } else {
                             TeacherCourseRepository.updateCourse(
                                 editing.id, title, description, category, level
                             )
+                            editing.id
+                        }
+                        if (cover != null) {
+                            TeacherCourseRepository.uploadCourseCover(
+                                context = context,
+                                courseId = courseId,
+                                uri = cover.uri,
+                                name = cover.name,
+                                sizeBytes = cover.sizeBytes,
+                                mimeType = cover.mimeType
+                            )
+                        }
+                        if (editing == null && publishNow) {
+                            TeacherCourseRepository.publishCourse(courseId)
                         }
                         showEditor = false
                         load(showLoading = false)
+                        notice = if (cover != null) "课程已保存，封面已上传" else "课程已保存"
                     } catch (e: Exception) {
-                        pageState = PageState.Error(e.message)
+                        notice = e.message ?: "保存失败"
+                    } finally {
+                        isSaving = false
                     }
                 }
             }
@@ -276,11 +321,33 @@ fun TeacherCoursesScreen(
                         TeacherCourseRepository.unpublishCourse(target.id)
                         load(showLoading = false)
                     } catch (e: Exception) {
-                        pageState = PageState.Error(e.message)
+                        notice = e.message ?: "下架失败"
                     }
                 }
             },
             onDismiss = { unpublishTarget = null }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        ZhxConfirmDialog(
+            title = "删除课程",
+            message = "确定要永久删除《${target.title}》吗？章节、课时、资料与视频将一并删除，且无法恢复。已有学生选课或学习记录的课程不能删除，请改用下架。",
+            confirmText = "删除",
+            dismissText = stringResource(R.string.action_cancel),
+            onConfirm = {
+                deleteTarget = null
+                scope.launch {
+                    try {
+                        TeacherCourseRepository.deleteCourse(target.id)
+                        load(showLoading = false)
+                        notice = "课程已删除"
+                    } catch (e: Exception) {
+                        notice = e.message ?: "删除失败"
+                    }
+                }
+            },
+            onDismiss = { deleteTarget = null }
         )
     }
 }
@@ -293,13 +360,52 @@ internal fun teacherFilterChipColors() = FilterChipDefaults.filterChipColors(
     labelColor = MaterialTheme.colorScheme.onSurfaceVariant
 )
 
+/** 把服务端返回的封面地址补全为可加载的绝对地址。 */
+internal fun coverImageUrl(raw: String?): String? {
+    val value = raw?.trim().orEmpty()
+    if (value.isEmpty()) return null
+    return if (value.startsWith("http://") || value.startsWith("https://")) {
+        value
+    } else {
+        ServerConfig.apiBaseUrl.trimEnd('/') + "/" + value.trimStart('/')
+    }
+}
+
+@Composable
+private fun CourseCoverThumb(url: String?) {
+    val resolved = coverImageUrl(url)
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        if (resolved != null) {
+            AsyncImage(
+                model = resolved,
+                contentDescription = "课程封面",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Outlined.Image,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
 @Composable
 private fun TeacherCourseCard(
     course: TeacherCourse,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onPublish: () -> Unit,
-    onUnpublish: () -> Unit
+    onUnpublish: () -> Unit,
+    onDelete: () -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -311,34 +417,40 @@ private fun TeacherCourseCard(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = course.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = course.status.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = when (course.status) {
-                        TeacherCourseStatus.PUBLISHED -> MaterialTheme.colorScheme.primary
-                        TeacherCourseStatus.DRAFT -> MaterialTheme.colorScheme.onSurfaceVariant
-                        TeacherCourseStatus.UNPUBLISHED -> MaterialTheme.colorScheme.error
+                CourseCoverThumb(url = course.coverImg)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = course.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = course.status.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = when (course.status) {
+                                TeacherCourseStatus.PUBLISHED -> MaterialTheme.colorScheme.primary
+                                TeacherCourseStatus.DRAFT -> MaterialTheme.colorScheme.onSurfaceVariant
+                                TeacherCourseStatus.UNPUBLISHED -> MaterialTheme.colorScheme.error
+                            }
+                        )
                     }
-                )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = course.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = course.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "${course.category} · ${course.level} · ${course.studentCount} 名学生 · 更新于 ${course.updatedAt}",
@@ -370,6 +482,9 @@ private fun TeacherCourseCard(
                         }
                     }
                 }
+                TextButton(onClick = onDelete) {
+                    Text(text = "删除", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }
@@ -378,13 +493,16 @@ private fun TeacherCourseCard(
 @Composable
 private fun CourseEditDialog(
     initial: TeacherCourse?,
+    saving: Boolean,
     onDismiss: () -> Unit,
     onSave: (title: String, description: String, category: String, level: String,
-             publishNow: Boolean, coverUrl: String) -> Unit
+             publishNow: Boolean, cover: PickedFile?) -> Unit
 ) {
+    val context = LocalContext.current
     var title by remember { mutableStateOf(initial?.title.orEmpty()) }
     var description by remember { mutableStateOf(initial?.description.orEmpty()) }
-    var coverUrl by remember { mutableStateOf("") }
+    var pickedCover by remember { mutableStateOf<PickedFile?>(null) }
+    val uploading = saving
     // 分类来自后端 /course-categories；加载失败时退回占位项，仍可提交到已缓存分类
     var categories by remember { mutableStateOf(emptyList<String>()) }
     var category by remember { mutableStateOf(initial?.category.orEmpty()) }
@@ -393,6 +511,28 @@ private fun CourseEditDialog(
     }
     var error by remember { mutableStateOf<String?>(null) }
     val levels = CourseLevel.labels
+
+    val coverPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val file = FileMetaResolver.resolve(context, uri)
+        when {
+            file.extension !in setOf("JPG", "JPEG", "PNG", "WEBP") ->
+                error = "封面仅支持 JPG / PNG / WEBP（当前：${file.extension.ifBlank { "未知" }}）"
+            file.sizeBytes > 5L * 1024 * 1024 ->
+                error = "封面不能超过 5 MB（当前 ${file.sizeText}）"
+            else -> {
+                pickedCover = file
+                error = null
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         categories = runCatching { TeacherCourseRepository.categoryNames() }.getOrDefault(emptyList())
@@ -411,10 +551,13 @@ private fun CourseEditDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!uploading) onDismiss() },
         title = { Text(text = if (initial == null) "创建课程" else "编辑课程") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = {
@@ -436,15 +579,54 @@ private fun CourseEditDialog(
                     minLines = 3,
                     shape = MaterialTheme.shapes.medium
                 )
-                OutlinedTextField(
-                    value = coverUrl,
-                    onValueChange = { coverUrl = it.trim() },
-                    label = { Text(text = "封面图片链接（可选）") },
-                    placeholder = { Text(text = "https://…/cover.jpg") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium
+                Text(
+                    text = "课程封面（可选，JPG/PNG/WEBP，≤5MB）",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val preview = pickedCover?.uri ?: initial?.coverImg?.let { coverImageUrl(it) }
+                    Box(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (preview != null) {
+                            AsyncImage(
+                                model = preview,
+                                contentDescription = "封面预览",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Image,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        OutlinedButton(
+                            onClick = { coverPicker.launch(arrayOf("image/*")) },
+                            enabled = !uploading
+                        ) {
+                            Text(text = if (preview == null) "选择封面图片" else "更换封面")
+                        }
+                        pickedCover?.let {
+                            Text(
+                                text = "${it.name} · ${it.sizeText}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = "分类",
                     style = MaterialTheme.typography.labelLarge,
@@ -484,29 +666,45 @@ private fun CourseEditDialog(
                         )
                     }
                 }
+                if (uploading) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = "正在保存…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         },
         confirmButton = {
             Row {
                 if (initial == null) {
                     TextButton(
+                        enabled = !uploading,
                         onClick = {
-                            if (validate()) onSave(title, description, category, level, false, coverUrl)
+                            if (validate()) {
+                                onSave(title, description, category, level, false, pickedCover)
+                            }
                         }
                     ) {
                         Text(text = "保存草稿")
                     }
                     TextButton(
+                        enabled = !uploading,
                         onClick = {
-                            if (validate()) onSave(title, description, category, level, true, coverUrl)
+                            if (validate()) {
+                                onSave(title, description, category, level, true, pickedCover)
+                            }
                         }
                     ) {
                         Text(text = "发布")
                     }
                 } else {
                     TextButton(
+                        enabled = !uploading,
                         onClick = {
-                            if (validate()) onSave(title, description, category, level, false, coverUrl)
+                            if (validate()) {
+                                onSave(title, description, category, level, false, pickedCover)
+                            }
                         }
                     ) {
                         Text(text = "保存")
@@ -515,11 +713,10 @@ private fun CourseEditDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !uploading) {
                 Text(text = stringResource(R.string.action_cancel))
             }
         },
         containerColor = MaterialTheme.colorScheme.surface
     )
 }
-

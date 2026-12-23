@@ -16,6 +16,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.Forum
@@ -41,6 +43,8 @@ fun TeacherTeachingScreen(
     onOpenStudents: () -> Unit,
     onOpenDiscussions: () -> Unit,
     onOpenLive: () -> Unit,
+    onOpenAnnouncements: () -> Unit,
+    onOpenCheckins: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val entries = listOf(
@@ -48,7 +52,9 @@ fun TeacherTeachingScreen(
         TeachingEntry(Icons.Outlined.EventNote, "考试管理", "创建考试、配置时长与分值、发布并查看成绩", onOpenExams),
         TeachingEntry(Icons.Outlined.Groups, "学生学习情况", "查看课程学生进度、最近学习与成绩摘要", onOpenStudents),
         TeachingEntry(Icons.Outlined.Forum, "讨论管理", "查看课程讨论、回复学生提问、管理内容", onOpenDiscussions),
-        TeachingEntry(Icons.Outlined.LiveTv, "直播管理", "创建直播场次、控制直播状态、回复互动消息", onOpenLive)
+        TeachingEntry(Icons.Outlined.LiveTv, "直播管理", "创建直播场次、控制直播状态、回复互动消息", onOpenLive),
+        TeachingEntry(Icons.Outlined.Campaign, "公告管理", "发布课程或全站公告、编辑内容、撤回公告", onOpenAnnouncements),
+        TeachingEntry(Icons.Outlined.CheckCircle, "课堂签到", "发起限时签到、查看已签到学生名单", onOpenCheckins)
     )
     Column(
         modifier = modifier
