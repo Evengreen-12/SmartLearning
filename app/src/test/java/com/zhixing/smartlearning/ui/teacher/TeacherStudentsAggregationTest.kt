@@ -109,4 +109,55 @@ class TeacherStudentsAggregationTest {
         assertEquals(3, overview.scoreBuckets.sumOf { it.count })
         assertEquals(1, overview.progressBuckets[1].count) // 24 -> 20-39 档
     }
+
+    @Test
+    fun `课程维度按课程汇总人数进度与均分`() {
+        val courses = listOf(
+            row(id = "1", courseId = "5", progress = 100, score = 90, examCount = 1),
+            row(id = "2", courseId = "5", progress = 80, score = 80, examCount = 1),
+            row(id = "3", courseId = "5", progress = 40),
+            row(id = "1", courseId = "6", progress = 100),
+            row(id = "2", courseId = "6", progress = 50)
+        ).toCourseSummaries()
+
+        val kotlin = courses.first { it.courseId == "5" }
+        assertEquals(3, kotlin.studentCount)
+        assertEquals(73, kotlin.avgProgress) // (100+80+40)/3 = 73.3
+        assertEquals(85, kotlin.avgScore) // 只有 2 人考过试 (90+80)/2
+        assertEquals(2, kotlin.scoredCount)
+
+        val compose = courses.first { it.courseId == "6" }
+        assertEquals(2, compose.studentCount)
+        assertEquals(75, compose.avgProgress)
+        assertNull(compose.avgScore) // 无人考试
+    }
+
+    @Test
+    fun `课程维度按人数降序排列`() {
+        val courses = listOf(
+            row(id = "1", courseId = "7", progress = 90),
+            row(id = "1", courseId = "8", progress = 50),
+            row(id = "2", courseId = "8", progress = 30)
+        ).toCourseSummaries()
+
+        assertEquals(listOf("8", "7"), courses.map { it.courseId })
+    }
+
+    @Test
+    fun `筛选到单门课程后指标只统计该课程`() {
+        val rows = listOf(
+            row(id = "1", courseId = "5", progress = 100, score = 90, examCount = 1),
+            row(id = "2", courseId = "5", progress = 60),
+            row(id = "1", courseId = "8", progress = 20, score = 40, examCount = 1)
+        )
+
+        val all = ClassOverview.of(rows.toSummaries())
+        val only5 = ClassOverview.of(rows.filter { it.courseId == "5" }.toSummaries())
+
+        assertEquals(2, rows.toSummaries().size)
+        assertEquals(60, all.avgProgress) // 学生1 两门课 (100+20)/2=60，学生2 为 60
+        assertEquals(2, only5.progressBuckets.sumOf { it.count })
+        assertEquals(80, only5.avgProgress) // 只看课程 5：(100+60)/2
+        assertEquals(90, only5.avgScore)
+    }
 }

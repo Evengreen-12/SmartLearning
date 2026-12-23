@@ -104,13 +104,20 @@ fun TeacherStudentsScreen(
             modifier = Modifier.fillMaxSize(),
             onRetry = { scope.launch { load() } }
         ) { rows ->
+            // 课程顺序与「课程完成情况」一致：选课人数多的排在前面
+            val courseOrder = rows.toCourseSummaries().map { it.courseId }
             val courseOptions = rows.map { it.courseId to it.courseTitle }.distinctBy { it.first }
+                .sortedBy { courseOrder.indexOf(it.first) }
             val scopedRows = rows.filter { courseFilter == null || it.courseId == courseFilter }
             val students = scopedRows.toSummaries()
             val sorted = students.sortedByDescending {
                 if (sortByScore) it.avgScore ?: -1 else it.avgProgress
             }
+            // 指标与分布都跟随筛选范围重算：选中某门课时即「单课程统计」，不选则为全班口径
             val overview = ClassOverview.of(students)
+            val courseSummaries = if (courseFilter == null) rows.toCourseSummaries() else emptyList()
+            val scopedTitle = courseFilter?.let { id -> courseOptions.firstOrNull { it.first == id }?.second }
+                ?: "全部课程"
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -154,6 +161,25 @@ fun TeacherStudentsScreen(
                             modifier = Modifier.padding(horizontal = 20.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "统计范围",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                ZhxTag(
+                                    text = scopedTitle,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    background = BlueContainer
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    text = "${students.size} 名学员",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 ZhxStatTile(
                                     value = "${students.size}",
@@ -188,6 +214,18 @@ fun TeacherStudentsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+                        }
+                    }
+
+                    if (courseSummaries.isNotEmpty()) {
+                        item {
+                            CourseOverviewCard(
+                                courses = courseSummaries,
+                                onSelect = { courseFilter = it },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                            )
                         }
                     }
 
@@ -253,6 +291,7 @@ fun TeacherStudentsScreen(
                         StudentRow(
                             rank = index + 1,
                             student = student,
+                            singleCourse = courseFilter != null,
                             modifier = Modifier.padding(horizontal = 20.dp),
                             onClick = { detailStudent = student }
                         )
@@ -305,6 +344,34 @@ internal fun List<TeacherStudent>.toSummaries(): List<StudentSummary> =
             courses = list.sortedByDescending { it.progressPercent }
         )
     }
+
+/** 单门课程的统计视图：选课人数、完成率、平均分、活跃人数。 */
+internal data class CourseSummary(
+    val courseId: String,
+    val title: String,
+    val studentCount: Int,
+    val avgProgress: Int,
+    val avgScore: Int?,
+    val scoredCount: Int,
+    val activeCount: Int
+)
+
+/** 按课程 id 汇总「学生 × 课程」明细，用于课程之间的横向对比。 */
+internal fun List<TeacherStudent>.toCourseSummaries(): List<CourseSummary> =
+    groupBy { it.courseId }.values.map { list ->
+        val scores = list.filter { it.examCount > 0 }.map { it.averageScore }
+        CourseSummary(
+            courseId = list.first().courseId,
+            title = list.first().courseTitle,
+            studentCount = list.map { it.id }.distinct().size,
+            avgProgress = list.map { it.progressPercent }.average().roundToInt(),
+            avgScore = if (scores.isEmpty()) null else scores.average().roundToInt(),
+            scoredCount = scores.size,
+            activeCount = list.count { isActiveWithinWeek(it.lastStudyText) }
+        )
+    }.sortedWith(
+        compareByDescending<CourseSummary> { it.studentCount }.thenByDescending { it.avgProgress }
+    )
 
 /** 班级级指标：由学生列表聚合，不额外请求接口。 */
 internal data class ClassOverview(
@@ -367,6 +434,7 @@ internal fun isActiveWithinWeek(text: String): Boolean {
 private fun StudentRow(
     rank: Int,
     student: StudentSummary,
+    singleCourse: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -398,7 +466,7 @@ private fun StudentRow(
                     ZhxTag(text = student.status.label, color = student.status.fg, background = student.status.bg)
                 }
                 Text(
-                    text = "${student.courses.size} 门课 · @${student.username}",
+                    text = if (singleCourse) "@${student.username}" else "${student.courses.size} 门课 · @${student.username}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
@@ -437,6 +505,82 @@ private fun StudentRow(
     }
 }
 
+/** 课程维度总览：每门课一行，点行即按该课程筛选。 */
+@Composable
+private fun CourseOverviewCard(
+    courses: List<CourseSummary>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ZhxCard(modifier = modifier, contentPadding = 14) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "课程完成情况",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "点任意课程可只看该课的学员与统计",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = "${courses.size} 门",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        courses.forEachIndexed { index, course ->
+            if (index > 0) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(course.courseId) }
+                    .padding(vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = course.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    ZhxTag(
+                        text = "${course.studentCount} 人",
+                        color = InfoBlue,
+                        background = InfoContainer
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ZhxProgress(fraction = course.avgProgress / 100f, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${course.avgProgress}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = course.avgScore?.let { "均分 $it" } ?: "未开考",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** 自绘分布柱状图：柱高按人数比例，柱顶标人数，柱下标区间。 */
 @Composable
 private fun ZhxBarChart(
@@ -472,6 +616,16 @@ private fun ZhxBarChart(
             )
         }
         Spacer(Modifier.height(10.dp))
+        if (total == 0) {
+            // 没有数据时不画空坐标轴，避免整张卡片留白
+            Text(
+                text = "当前范围内暂无数据",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+            return@ZhxCard
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()

@@ -1,8 +1,8 @@
 # 知行课堂 SmartLearning 最终功能验收报告（第四阶段）
 
-- 验收日期：2026-12-22
-- 验收对象：`integration/full-system-local` 分支工作区（HEAD `fdc003e` + 第三/四阶段未提交改动）
-- 版本：Android `1.1.0`（versionCode 3）、后端 `smartlearning.war`、server-live `1.0.0`
+- 验收日期：2026-12-23
+- 验收对象：`integration/full-system-local` 分支工作区（HEAD `ba5d8b2` + 学情页改造改动）
+- 版本：Android `1.2.1`（versionCode 5）、后端 `smartlearning.war`、server-live `1.0.0`
 - 验收方式：以真实运行结果为唯一依据（真实构建产物、真实 HTTP 接口、真实 MySQL 数据、真实文件存储、Release APK 在模拟器上实际安装运行）
 - 状态口径：**PASS / FAIL / NOT VERIFIED / BLOCKED**，不使用“基本完成”“理论可用”等表述
 
@@ -234,25 +234,26 @@
 
 ---
 
-## 8. 最终签名 APK 核验（v1.2.0）
+## 8. 最终签名 APK 核验（v1.2.1）
 
 > v1.1.0（versionCode 3，SHA-256 `1689CFD3…545F4B`，92,973,454 B）为第四阶段产物；
-> 下表为学情页口径修复后的最终交付版 v1.2.0，交付副本 `deliver\SmartLearning_V1.2.0.apk`。
+> v1.2.0（versionCode 4）为学情页去重改造版；下表为补入课程维度统计后的最终交付版 v1.2.1，
+> 交付副本 `deliver\SmartLearning_V1.2.1.apk`。
 
 | 项目 | 结果 |
 |---|---|
 | 构建命令 | `.\gradlew.bat --offline --no-daemon assembleRelease`（R8 + shrinkResources） |
-| 产物 | `app\build\outputs\apk\release\app-release.apk`，92,989,826 B |
-| SHA-256 | `49F329DD7D5669C5C30FED9B240D0B1C1FCE64815D92B9096AB65AC96739D858` |
+| 产物 | `app\build\outputs\apk\release\app-release.apk`，92,989,828 B |
+| SHA-256 | `EE4771AAC1987D6AB176235D25E27BBC882A40AB94DC251AAEC9CC90D99E5986` |
 | 签名校验 | `apksigner verify` → Verifies；v3 方案 true（v1/v2 false，与 minSdk 30 配置一致）；签名证书与 v1.1.0 相同，可直接覆盖升级 |
-| 包名 / 版本 | `com.zhixing.smartlearning`，versionCode 4，versionName 1.2.0 |
+| 包名 / 版本 | `com.zhixing.smartlearning`，versionCode 5，versionName 1.2.1 |
 | 应用名 | 知行课堂 |
 | SDK | minSdk 30 / targetSdk 30 / compileSdk 35 |
 | ABI | `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`（含 arm64-v8a） |
 | 权限 | INTERNET、CAMERA、RECORD_AUDIO、MODIFY_AUDIO_SETTINGS、ACCESS_NETWORK_STATE |
 | 服务端密钥 | 未打包（数据库密码、SMTP 授权码、JWT/OTP 密钥、AI Key、Zego 服务端密钥均在服务端配置，APK 内不含） |
-| 安装实测 | `adb install -r` 覆盖 v1.1.0 升级成功（同签名），登录态保留，启动直接进入教师工作台 |
-| 运行实测 | 工作台「9 在读学生」→ 看学情 → 9 名学员、59% 平均完成率、72 分、7 人活跃；完成率/成绩分布图正常；按成绩排序、课程筛选、学生详情弹窗逐项验证通过（截图 64–68） |
+| 安装实测 | `adb install -r` 覆盖升级成功（同签名、与 v1.2.0 证书一致），登录态保留；安装后 `adb pull` 回读设备 base.apk，SHA-256 与本地构建一致，确认设备运行的确是本次构建产物 |
+| 运行实测 | 工作台「9 在读学生」→ 看学情 → 9 名学员、59% 平均完成率、72 分、7 人活跃；课程完成情况 15 门；点课程即按该课重算（Android 5 人 / 46% / 均分 72 / 4 人活跃，成绩分布 4 人）；无成绩课程显示紧凑空态；按成绩排序、课程筛选、学生详情弹窗逐项验证通过（截图 64–68、72–77） |
 | 局域网 HTTP 风险 | 明文 HTTP 仅用于课程设计受控教学网环境；未关闭 HTTPS 证书校验逻辑，正式部署应改为 HTTPS |
 
 ---
@@ -366,4 +367,40 @@
 
 截图证据：`_shots3\64-students-new.png`（总览+图表）、`65-students-list.png`（学员列表）、
 `66-student-detail.png`（详情弹窗）、`67-sort-by-score.png`（按成绩排序）、`68-filter-empty.png`（课程筛选）。
+
+### 12.5 课程维度统计（v1.2.1 追加）
+
+12.4 完成后仍有一个缺口：只能看到全班汇总，无法横向比较各门课，也不能一键切到某门课看该课统计。
+本版补上课程维度：
+
+| 改动 | 说明 |
+|---|---|
+| 课程完成情况卡片 | 逐门列出「选课人数 / 平均完成率 / 均分」，按人数降序；点击任一行即切换到该课程范围 |
+| 统计范围提示 | 指标卡上方显示当前范围（全部课程 / 具体课程名）与学员数，避免把单课数据误读成全班数据 |
+| 指标与图表联动 | 选中课程后，在读学员、平均完成率、考试平均分、活跃人数及两张分布图全部按该课程重算 |
+| 学生卡片 | 单课程视图下不再显示「1 门课」，直接显示账号，避免误导 |
+| 课程 chips 排序 | 与课程完成情况一致，人数多的排前面 |
+| 无成绩空态 | 成绩分布无数据时不再画空坐标轴，改为一行「当前范围内暂无数据」 |
+
+课程口径与数据库直查对照（`course_enrollments` / `exam_attempts status='submitted'`）：
+
+| 课程 | 页面显示 | SQL 直查 | 结论 |
+|---|---|---|---|
+| Android 移动应用开发 | 5 人 / 46% / 均分 72 / 活跃 4 / 成绩分布共 4 人 | 选课 5、有成绩 4 | 一致 |
+| Kotlin 协程与异步编程 | 5 人 / 71% / 考试平均分"暂无" / 成绩分布 0 人 | 选课 5、有成绩 0 | 一致 |
+| Java 面向对象程序设计 | 4 人 / 54% / 均分 76 | 选课 4、有成绩 4 | 一致 |
+| 数据库原理与 MySQL | 4 人 / 67% / 均分 88 | 选课 4、有成绩 4 | 一致 |
+
+| 项 | 结果 | 状态 |
+|---|---|---|
+| 单课程统计 | Android 课程：5 名学员、46%、均分 72、4 人活跃；完成率分布 1/1/2/0/1，成绩分布 1/1/1/0/1（截图 77） | PASS |
+| 无考试课程 | Kotlin 协程 71%、考试平均分"暂无"、成绩分布显示紧凑空态（截图 76） | PASS |
+| 课程维度横向对比 | 15 门课人数/完成率/均分同屏可比（截图 72/75） | PASS |
+| 单元测试 | 新增 3 个用例（课程汇总、排序、单课程口径），全量 **9 suites / 68 tests / 0 failures** | PASS |
+| Lint | 0 errors / 18 warnings（未新增） | PASS |
+| 设备实测 | v1.2.1 Release 覆盖安装，`adb pull` 回读设备 base.apk SHA-256 与本地构建一致 | PASS |
+
+截图证据：`_shots3\72-students-course-overview.png`、`_shots3\75-students-v121.png`（课程完成情况）、
+`_shots3\76-single-course-empty-chart.png`（单课程+空态）、`_shots3\77-single-course-with-score.png`（单课程含成绩分布）。
+
 
