@@ -22,7 +22,14 @@ public final class TeacherInsightDao {
     // ---------------- 工作台统计 ----------------
 
     public record DashboardCounts(int courseCount, int publishedCount, int studentCount,
-                                  int examCount, int liveCount, int pendingDiscussionCount) {
+                                  int examCount, int liveCount, int pendingDiscussionCount,
+                                  int pendingGrading, int activeExamCount, int upcomingLiveCount,
+                                  int weeklyLearningCount) {
+    }
+
+    /** 工作台待办：进行中的考试与待开播/直播中的场次。 */
+    public record DashboardSchedule(String kind, long id, String title, String courseTitle,
+                                    LocalDateTime time, String status) {
     }
 
     public static DashboardCounts dashboardCounts(Connection connection, long teacherId)
@@ -40,8 +47,64 @@ public final class TeacherInsightDao {
         int liveCount = scalarInt(connection,
                 "SELECT COUNT(*) FROM live_sessions WHERE teacher_id = ?", teacherId);
         int pendingDiscussionCount = scalarInt(connection, PENDING_DISCUSSION_SQL, teacherId);
+        int pendingGrading = scalarInt(connection,
+                "SELECT COUNT(*) FROM exam_attempts a JOIN exams e ON e.id = a.exam_id "
+                        + "WHERE e.teacher_id = ? AND a.submitted_at IS NOT NULL AND a.graded = 0",
+                teacherId);
+        int activeExamCount = scalarInt(connection,
+                "SELECT COUNT(*) FROM exams WHERE teacher_id = ? AND status = 'published' "
+                        + "AND (end_at IS NULL OR end_at > UTC_TIMESTAMP())", teacherId);
+        int upcomingLiveCount = scalarInt(connection,
+                "SELECT COUNT(*) FROM live_sessions WHERE teacher_id = ? "
+                        + "AND status IN ('scheduled', 'live')", teacherId);
+        int weeklyLearningCount = scalarInt(connection,
+                "SELECT COUNT(*) FROM learning_sessions ls JOIN courses c ON c.id = ls.course_id "
+                        + "WHERE c.teacher_id = ? AND ls.started_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY",
+                teacherId);
         return new DashboardCounts(courseCount, publishedCount, studentCount, examCount, liveCount,
-                pendingDiscussionCount);
+                pendingDiscussionCount, pendingGrading, activeExamCount, upcomingLiveCount,
+                weeklyLearningCount);
+    }
+
+    /** 工作台待办列表：进行中的考试 + 待开播/直播中的场次，按时间升序。 */
+    public static List<DashboardSchedule> dashboardSchedules(Connection connection, long teacherId)
+            throws SQLException {
+        List<DashboardSchedule> list = new ArrayList<>();
+        String examSql = "SELECT e.id, e.title, c.title AS course_title, e.start_at, e.end_at "
+                + "FROM exams e JOIN courses c ON c.id = e.course_id "
+                + "WHERE e.teacher_id = ? AND e.status = 'published' AND e.start_at IS NOT NULL "
+                + "AND (e.end_at IS NULL OR e.end_at > UTC_TIMESTAMP()) AND e.start_at <= UTC_TIMESTAMP() + INTERVAL 14 DAY "
+                + "ORDER BY e.start_at ASC LIMIT 3";
+        try (PreparedStatement ps = connection.prepareStatement(examSql)) {
+            ps.setLong(1, teacherId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new DashboardSchedule("exam", rs.getLong("id"),
+                            rs.getString("title"), rs.getString("course_title"),
+                            toLocalDateTime(rs, "start_at"), "进行中"));
+                }
+            }
+        }
+        String liveSql = "SELECT l.id, l.title, c.title AS course_title, l.scheduled_start, l.status "
+                + "FROM live_sessions l JOIN courses c ON c.id = l.course_id "
+                + "WHERE l.teacher_id = ? AND l.status IN ('scheduled', 'live') AND l.scheduled_start >= UTC_TIMESTAMP() - INTERVAL 2 HOUR "
+                + "ORDER BY l.scheduled_start ASC LIMIT 3";
+        try (PreparedStatement ps = connection.prepareStatement(liveSql)) {
+            ps.setLong(1, teacherId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new DashboardSchedule("live", rs.getLong("id"),
+                            rs.getString("title"), rs.getString("course_title"),
+                            toLocalDateTime(rs, "scheduled_start"), rs.getString("status")));
+                }
+            }
+        }
+        return list;
+    }
+
+    /** 与 PortalDao 保持一致：直接读取 DATETIME 原值（库里存 UTC），避免 Timestamp 再做一次时区换算。 */
+    private static LocalDateTime toLocalDateTime(ResultSet rs, String column) throws SQLException {
+        return rs.getObject(column, LocalDateTime.class);
     }
 
     /** 学生提问但教师尚未回复的讨论。 */
@@ -124,7 +187,7 @@ public final class TeacherInsightDao {
             throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
                 "UPDATE questions SET question_type = ?, stem = ?, analysis = ?, "
-                        + "knowledge_tag = ?, score = ?, updated_at = NOW() WHERE id = ?")) {
+                        + "knowledge_tag = ?, score = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?")) {
             ps.setString(1, questionType);
             ps.setString(2, stem);
             ps.setString(3, analysis);
@@ -270,7 +333,7 @@ public final class TeacherInsightDao {
     public static void unpublishExam(Connection connection, long examId, long teacherId)
             throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-                "UPDATE exams SET status = 'draft', updated_at = NOW() "
+                "UPDATE exams SET status = 'draft', updated_at = UTC_TIMESTAMP() "
                         + "WHERE id = ? AND teacher_id = ?")) {
             ps.setLong(1, examId);
             ps.setLong(2, teacherId);
@@ -466,7 +529,7 @@ public final class TeacherInsightDao {
     public static void updateExamSchedule(Connection connection, long examId, LocalDateTime startAt,
                                           LocalDateTime endAt) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-                "UPDATE exams SET start_at = ?, end_at = ?, updated_at = NOW() WHERE id = ?")) {
+                "UPDATE exams SET start_at = ?, end_at = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?")) {
             ps.setObject(1, startAt);
             ps.setObject(2, endAt);
             ps.setLong(3, examId);
@@ -476,7 +539,7 @@ public final class TeacherInsightDao {
 
     public static void withdrawResource(Connection connection, long resourceId) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-                "UPDATE course_resources SET withdrawn = 1, updated_at = NOW() WHERE id = ?")) {
+                "UPDATE course_resources SET withdrawn = 1, updated_at = UTC_TIMESTAMP() WHERE id = ?")) {
             ps.setLong(1, resourceId);
             ps.executeUpdate();
         }
@@ -485,10 +548,14 @@ public final class TeacherInsightDao {
     public static void setQuestionEnabled(Connection connection, long questionId, boolean enabled)
             throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-                "UPDATE questions SET enabled = ?, updated_at = NOW() WHERE id = ?")) {
+                "UPDATE questions SET enabled = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?")) {
             ps.setBoolean(1, enabled);
             ps.setLong(2, questionId);
             ps.executeUpdate();
         }
     }
 }
+
+
+
+

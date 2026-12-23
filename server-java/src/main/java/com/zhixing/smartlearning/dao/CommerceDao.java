@@ -94,7 +94,7 @@ public final class CommerceDao {
     public static boolean payOrder(Connection connection, long studentId, String orderNo)
             throws SQLException {
         String sql = "UPDATE course_order SET order_status = 'completed', "
-                + "paid_time = NOW() WHERE order_no = ? AND student_id = ? "
+                + "paid_time = UTC_TIMESTAMP() WHERE order_no = ? AND student_id = ? "
                 + "AND order_status = 'pending'";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, orderNo);
@@ -334,3 +334,5 @@ public final class CommerceDao {
         return result;
     }
 }
+
+

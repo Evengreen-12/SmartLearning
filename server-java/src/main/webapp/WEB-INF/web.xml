@@ -66,6 +66,16 @@
         <servlet-name>ResourceDownloadServlet</servlet-name>
         <url-pattern>/api/v1/resources/*</url-pattern>
     </servlet-mapping>
+    <!-- 课程封面读取（公开资源，文件位于 Tomcat 部署目录之外的持久化目录） -->
+    <servlet>
+        <servlet-name>CoverImageServlet</servlet-name>
+        <servlet-class>com.zhixing.smartlearning.servlet.CoverImageServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>CoverImageServlet</servlet-name>
+        <url-pattern>/api/v1/covers/*</url-pattern>
+    </servlet-mapping>
+
 
     <!-- 学生端 / 教师端业务统一入口（Servlet → Service → DAO → JDBC） -->
     <servlet>

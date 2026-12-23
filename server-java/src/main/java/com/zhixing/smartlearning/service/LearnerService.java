@@ -515,6 +515,11 @@ public final class LearnerService {
         if ("ended".equals(row.status())) {
             return "ended";
         }
+        // 超过计划开始时间 2 小时仍停留在 scheduled，视为已结束，避免长期挂在“直播中”
+        if (row.scheduledStart() != null
+                && row.scheduledStart().plusHours(2).isBefore(TimeUtil.utcNow())) {
+            return "ended";
+        }
         if ("live".equals(row.status())) {
             return "live";
         }

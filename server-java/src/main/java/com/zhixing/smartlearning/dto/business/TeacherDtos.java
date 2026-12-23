@@ -47,6 +47,13 @@ public final class TeacherDtos {
     public record CreateAnnouncementRequest(Long courseId, String title, String content) {
     }
 
+    public record TeacherAnnouncementDto(long id, Long courseId, String courseTitle, String title,
+                                              String content, String publishedAt) {
+    }
+
+    public record TeacherAnnouncementListDto(List<TeacherAnnouncementDto> items) {
+    }
+
     public record CreateLiveRequest(Long courseId, String title, String description,
                                     String streamUrl, String scheduledStart) {
     }
@@ -57,7 +64,7 @@ public final class TeacherDtos {
 
     public record TeacherCourseDto(long id, String title, String description, String category,
                                    Long categoryId, String level, String status, int studentCount,
-                                   String updatedAt) {
+                                   String updatedAt, String coverImg) {
     }
 
     public record TeacherCourseListDto(List<TeacherCourseDto> items) {
@@ -86,7 +93,7 @@ public final class TeacherDtos {
 
     public record TeacherCourseDetailDto(long id, String title, String description, String category,
                                          Long categoryId, String level, String status,
-                                         int studentCount, String updatedAt,
+                                         int studentCount, String updatedAt, String coverImg,
                                          List<TeacherChapterDto> chapters) {
     }
 
@@ -97,8 +104,16 @@ public final class TeacherDtos {
 
     public record DashboardDto(String teacherName, int courseCount, int publishedCount,
                                int studentCount, int examCount, int liveCount,
-                               int pendingDiscussionCount, List<TeacherCourseDto> recentCourses,
-                               List<TeacherDiscussionDto> pendingDiscussions) {
+                               int pendingDiscussionCount, int pendingGrading,
+                               int activeExamCount, int upcomingLiveCount,
+                               int weeklyLearningCount, List<TeacherCourseDto> recentCourses,
+                               List<TeacherDiscussionDto> pendingDiscussions,
+                               List<DashboardScheduleDto> schedules) {
+    }
+
+    /** 工作台待办条目：进行中的考试、待开播的直播。 */
+    public record DashboardScheduleDto(String kind, long id, String title, String courseTitle,
+                                       String timeText, String status) {
     }
 
     public record QuestionOptionDto(String key, String content, boolean correct) {

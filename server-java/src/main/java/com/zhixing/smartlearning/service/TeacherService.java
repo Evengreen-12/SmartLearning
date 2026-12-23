@@ -49,6 +49,14 @@ public final class TeacherService {
         if (request.summary() == null || request.summary().isBlank()) {
             throw ApiException.validation("课程简介不能为空");
         }
+        if (request.categoryId() != null) {
+            Tx.inTransaction(connection -> {
+                if (!CourseDao.categoryExists(connection, request.categoryId())) {
+                    throw ApiException.validation("课程分类不存在，请重新选择分类");
+                }
+                return null;
+            });
+        }
         return Tx.inTransaction(connection -> {
             if (CourseDao.titleTakenByTeacher(connection, teacher.id(), request.title().trim(), null)) {
                 throw ApiException.validation("你已经创建过同名课程「" + request.title().trim()
@@ -75,6 +83,99 @@ public final class TeacherService {
         });
     }
 
+    /** 课程封面：仅支持图片，落盘到持久化封面目录，并把访问地址写回 courses.cover_img。 */
+    public static CourseDtos.MessageDto uploadCourseCover(long teacherId, long courseId, Part part) {
+        if (part == null || part.getSize() <= 0) {
+            throw ApiException.validation("请选择封面图片");
+        }
+        long maxBytes = 5L * 1024 * 1024;
+        if (part.getSize() > maxBytes) {
+            throw ApiException.validation("封面图片不能超过 5 MB");
+        }
+        String originalName = resolveUploadName(part);
+        String extension = extensionOf(originalName);
+        if (!Set.of("JPG", "JPEG", "PNG", "WEBP").contains(extension)) {
+            throw ApiException.validation("封面仅支持 JPG / PNG / WEBP 图片");
+        }
+        Tx.inTransaction(connection -> {
+            CourseDao.requireCourseOwner(connection, courseId, teacherId);
+            return null;
+        });
+        Path dir = AppConfig.get().coverStorageDir();
+        Path target = dir.resolve("course_" + courseId + "." + extension.toLowerCase(Locale.ROOT));
+        try {
+            Files.createDirectories(dir);
+            try (InputStream in = part.getInputStream()) {
+                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            throw ApiException.internal();
+        }
+        // 版本参数用于绕过客户端图片缓存，课程详情/广场会重新拉取
+        String url = "/api/v1/covers/" + courseId + "?v=" + System.currentTimeMillis();
+        Tx.inTransaction(connection -> {
+            CourseDao.updateCover(connection, courseId, teacherId, url);
+            return null;
+        });
+        return new CourseDtos.MessageDto(url);
+    }
+
+    /**
+     * 删除课程。
+     *
+     * <p>数据保护策略：课程一旦有学生选课或学习记录，拒绝物理删除（提示改用「下架」），
+     * 避免外键级联把真实学习数据一并清掉；无任何学生数据时才删除课程及其磁盘文件。</p>
+     */
+    public static CourseDtos.MessageDto deleteCourse(long teacherId, long courseId) {
+        List<String> videoPaths = new ArrayList<>();
+        List<String[]> resourceFiles = new ArrayList<>();
+        Tx.inTransaction(connection -> {
+            CourseDao.requireCourseOwner(connection, courseId, teacherId);
+            int enrollments = CourseDao.countEnrollments(connection, courseId);
+            int progress = CourseDao.countLearningProgress(connection, courseId);
+            if (enrollments > 0 || progress > 0) {
+                throw ApiException.validation(
+                        "该课程已有 " + enrollments + " 名学生选课、" + progress
+                                + " 条学习记录，不能删除。请改用「下架」，以保留学生历史学习数据。");
+            }
+            videoPaths.addAll(CourseDao.listVideoStoragePaths(connection, courseId));
+            resourceFiles.addAll(CourseDao.listResourceFiles(connection, courseId));
+            if (!CourseDao.deleteCourse(connection, courseId, teacherId)) {
+                throw ApiException.notCourseOwner();
+            }
+            return null;
+        });
+        // 数据库事务提交后再清理磁盘文件，避免"删了文件但事务回滚"
+        for (String path : videoPaths) {
+            try {
+                Files.deleteIfExists(Path.of(path));
+            } catch (IOException | RuntimeException ignored) {
+                // 文件残留不影响业务正确性，交由后续清理
+            }
+        }
+        Path resourceDir = AppConfig.get().resourceStorageDir();
+        for (String[] file : resourceFiles) {
+            String ext = file[1] == null ? "" : file[1].toLowerCase(Locale.ROOT);
+            if (ext.isEmpty()) {
+                continue;
+            }
+            try {
+                Files.deleteIfExists(resourceDir.resolve(file[0] + "." + ext));
+            } catch (IOException | RuntimeException ignored) {
+                // 同上
+            }
+        }
+        try {
+            Path coverDir = AppConfig.get().coverStorageDir();
+            for (String ext : List.of("jpg", "jpeg", "png", "webp")) {
+                Files.deleteIfExists(coverDir.resolve("course_" + courseId + "." + ext));
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // 同上
+        }
+        return new CourseDtos.MessageDto("课程已删除");
+    }
+
     public static List<TeacherDtos.TeacherCourseDto> listCourses(long teacherId) {
         return Tx.query(connection -> {
             List<TeacherDtos.TeacherCourseDto> result = new ArrayList<>();
@@ -90,7 +191,8 @@ public final class TeacherService {
                         course.difficulty() == null ? "" : course.difficulty(),
                         course.status(),
                         row.studentCount(),
-                        TimeUtil.toDateText(course.updatedAt())));
+                        TimeUtil.toDateText(course.updatedAt()),
+                        course.coverImg()));
             }
             return result;
         });
@@ -179,6 +281,14 @@ public final class TeacherService {
         if (request.summary() == null || request.summary().isBlank()) {
             throw ApiException.validation("课程简介不能为空");
         }
+        if (request.categoryId() != null) {
+            Tx.inTransaction(connection -> {
+                if (!CourseDao.categoryExists(connection, request.categoryId())) {
+                    throw ApiException.validation("课程分类不存在，请重新选择分类");
+                }
+                return null;
+            });
+        }
         return Tx.inTransaction(connection -> {
             if (CourseDao.titleTakenByTeacher(connection, teacherId, request.title().trim(), courseId)) {
                 throw ApiException.validation("你已有同名课程「" + request.title().trim()
@@ -236,6 +346,7 @@ public final class TeacherService {
                     course.status(),
                     CourseDao.countCourseEnrollments(connection, courseId),
                     TimeUtil.toDateText(course.updatedAt()),
+                    course.coverImg(),
                     chapters);
         });
     }
@@ -540,6 +651,59 @@ public final class TeacherService {
         });
     }
 
+    /** 教师端公告列表：只返回本人发布的公告，含所属课程名称。 */
+    public static TeacherDtos.TeacherAnnouncementListDto listAnnouncements(long teacherId) {
+        return Tx.inTransaction(connection -> {
+            List<TeacherDtos.TeacherAnnouncementDto> items = new ArrayList<>();
+            for (DiscussionDao.AnnouncementRow row
+                    : DiscussionDao.listTeacherAnnouncements(connection, teacherId)) {
+                items.add(new TeacherDtos.TeacherAnnouncementDto(row.id(), row.courseId(),
+                        row.courseTitle(), row.title(), row.content(),
+                        TimeUtil.toDateText(row.publishedAt())));
+            }
+            return new TeacherDtos.TeacherAnnouncementListDto(items);
+        });
+    }
+
+    /** 编辑公告：仅作者本人，课程归属需仍是本人课程。 */
+    public static CourseDtos.MessageDto updateAnnouncement(long teacherId, long announcementId,
+                                                           TeacherDtos.CreateAnnouncementRequest request) {
+        if (request == null || request.title() == null || request.title().isBlank()
+                || request.content() == null || request.content().isBlank()) {
+            throw ApiException.validation("公告标题与内容不能为空");
+        }
+        return Tx.inTransaction(connection -> {
+            Long author = DiscussionDao.findAnnouncementAuthor(connection, announcementId);
+            if (author == null) {
+                throw ApiException.notFound();
+            }
+            if (author != teacherId) {
+                throw ApiException.forbidden("只能编辑自己发布的公告");
+            }
+            if (request.courseId() != null) {
+                CourseDao.requireCourseOwner(connection, request.courseId(), teacherId);
+            }
+            DiscussionDao.updateAnnouncement(connection, announcementId, request.courseId(),
+                    request.title().trim(), request.content().trim());
+            return new CourseDtos.MessageDto("公告已更新");
+        });
+    }
+
+    /** 撤回（删除）公告：仅作者本人。 */
+    public static CourseDtos.MessageDto deleteAnnouncement(long teacherId, long announcementId) {
+        return Tx.inTransaction(connection -> {
+            Long author = DiscussionDao.findAnnouncementAuthor(connection, announcementId);
+            if (author == null) {
+                throw ApiException.notFound();
+            }
+            if (author != teacherId) {
+                throw ApiException.forbidden("只能撤回自己发布的公告");
+            }
+            DiscussionDao.deleteAnnouncement(connection, announcementId);
+            return new CourseDtos.MessageDto("公告已撤回");
+        });
+    }
+
     public static long createLive(User teacher, TeacherDtos.CreateLiveRequest request) {
         if (request == null || request.courseId() == null || request.title() == null
                 || request.title().isBlank() || request.scheduledStart() == null) {
@@ -616,7 +780,7 @@ public final class TeacherService {
                         course.summary(), course.categoryName() == null ? "" : course.categoryName(),
                         course.categoryId(), course.difficulty() == null ? "" : course.difficulty(),
                         course.status(), row.studentCount(),
-                        TimeUtil.toDateText(course.updatedAt())));
+                        TimeUtil.toDateText(course.updatedAt()), course.coverImg()));
             }
             List<TeacherDtos.TeacherDiscussionDto> pending = new ArrayList<>();
             for (TeacherInsightDao.DiscussionRow row : TeacherInsightDao.listDiscussions(connection,
@@ -629,13 +793,39 @@ public final class TeacherService {
                     pending.add(dto);
                 }
             }
+            List<TeacherDtos.DashboardScheduleDto> schedules = new ArrayList<>();
+            for (TeacherInsightDao.DashboardSchedule row
+                    : TeacherInsightDao.dashboardSchedules(connection, teacherId)) {
+                schedules.add(new TeacherDtos.DashboardScheduleDto(row.kind(), row.id(),
+                        row.title(), row.courseTitle(), formatScheduleTime(row.time()),
+                        row.status()));
+            }
             return new TeacherDtos.DashboardDto(
                     teacher.displayName() == null || teacher.displayName().isBlank()
                             ? teacher.username() : teacher.displayName(),
                     counts.courseCount(), counts.publishedCount(), counts.studentCount(),
                     counts.examCount(), counts.liveCount(), counts.pendingDiscussionCount(),
-                    recent, pending);
+                    counts.pendingGrading(), counts.activeExamCount(), counts.upcomingLiveCount(),
+                    counts.weeklyLearningCount(), recent, pending, schedules);
         });
+    }
+
+    /** 工作台时间展示：今天/明天 HH:mm，其余日期显示 MM-dd HH:mm（数据库存 UTC）。 */
+    private static String formatScheduleTime(java.time.LocalDateTime utc) {
+        if (utc == null) {
+            return "时间待定";
+        }
+        java.time.LocalDateTime local = utc.atOffset(java.time.ZoneOffset.UTC)
+                .atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDateTime();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        String hm = String.format("%02d:%02d", local.getHour(), local.getMinute());
+        if (local.toLocalDate().equals(today)) {
+            return "今天 " + hm;
+        }
+        if (local.toLocalDate().equals(today.plusDays(1))) {
+            return "明天 " + hm;
+        }
+        return String.format("%02d-%02d %s", local.getMonthValue(), local.getDayOfMonth(), hm);
     }
 
     public static List<TeacherDtos.TeacherQuestionDto> listQuestions(long teacherId,
@@ -986,3 +1176,5 @@ public final class TeacherService {
         });
     }
 }
+
+

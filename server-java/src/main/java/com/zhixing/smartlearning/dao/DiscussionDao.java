@@ -391,4 +391,65 @@ public final class DiscussionDao {
             }
         }
     }
+
+    /** 教师端公告管理：只返回该教师本人发布的公告（含未关联课程的全站公告）。 */
+    public static List<AnnouncementRow> listTeacherAnnouncements(Connection connection,
+                                                                 long teacherId)
+            throws SQLException {
+        String sql = "SELECT a.id, a.title, a.content, a.published_at, a.course_id, "
+                + "c.title AS course_title FROM announcements a "
+                + "LEFT JOIN courses c ON c.id = a.course_id "
+                + "WHERE a.author_id = ? ORDER BY a.published_at DESC LIMIT 100";
+        List<AnnouncementRow> result = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, teacherId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(new AnnouncementRow(rs.getLong("id"), rs.getString("title"),
+                            rs.getString("content"),
+                            rs.getObject("published_at", LocalDateTime.class),
+                            (Long) rs.getObject("course_id"), rs.getString("course_title")));
+                }
+            }
+        }
+        return result;
+    }
+
+    /** 公告作者校验：只有作者本人可以编辑或删除。 */
+    public static Long findAnnouncementAuthor(Connection connection, long announcementId)
+            throws SQLException {
+        String sql = "SELECT author_id FROM announcements WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, announcementId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong("author_id") : null;
+            }
+        }
+    }
+
+    public static void updateAnnouncement(Connection connection, long announcementId,
+                                          Long courseId, String title, String content)
+            throws SQLException {
+        String sql = "UPDATE announcements SET course_id = ?, title = ?, content = ? WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            if (courseId == null) {
+                ps.setNull(1, java.sql.Types.BIGINT);
+            } else {
+                ps.setLong(1, courseId);
+            }
+            ps.setString(2, title);
+            ps.setString(3, content);
+            ps.setLong(4, announcementId);
+            ps.executeUpdate();
+        }
+    }
+
+    public static void deleteAnnouncement(Connection connection, long announcementId)
+            throws SQLException {
+        String sql = "DELETE FROM announcements WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, announcementId);
+            ps.executeUpdate();
+        }
+    }
 }

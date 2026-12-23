@@ -39,13 +39,17 @@ public class AuthFilter implements Filter {
             "/api/v1/auth/password/reset"
     );
 
+    /** 需要免登录访问的路径前缀（课程封面为公开静态资源，不含敏感信息）。 */
+    private static final String PUBLIC_COVER_PREFIX = "/api/v1/covers/";
+
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
             throws IOException, ServletException {
         HttpServletRequest httpRequest = (HttpServletRequest) request;
 
         String path = httpRequest.getRequestURI().substring(httpRequest.getContextPath().length());
-        if (PUBLIC_PATHS.contains(path) || "OPTIONS".equalsIgnoreCase(httpRequest.getMethod())) {
+        if (PUBLIC_PATHS.contains(path) || path.startsWith(PUBLIC_COVER_PREFIX)
+                || "OPTIONS".equalsIgnoreCase(httpRequest.getMethod())) {
             chain.doFilter(request, response);
             return;
         }

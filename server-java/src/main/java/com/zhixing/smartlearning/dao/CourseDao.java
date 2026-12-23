@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -106,6 +107,18 @@ public final class CourseDao {
             }
         }
         return result;
+    }
+
+    /** 课程分类是否存在（写入课程前做前置校验，避免外键异常直接变成 500）。 */
+    public static boolean categoryExists(Connection connection, long categoryId)
+            throws SQLException {
+        String sql = "SELECT 1 FROM course_categories WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, categoryId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -289,9 +302,10 @@ public final class CourseDao {
                 + "LEFT JOIN course_lessons l ON l.chapter_id = ch.id "
                 + "LEFT JOIN learning_progress lp ON lp.lesson_id = l.id AND lp.student_id = ? "
                 + "WHERE ch.course_id = ? ORDER BY ch.sort_order, l.sort_order";
-        Map<Long, List<CourseDtos.LessonBriefDto>> lessonsByChapter = new HashMap<>();
+        // 必须保持 SQL 的 sort_order 顺序，HashMap 会打乱章节目录
+        Map<Long, List<CourseDtos.LessonBriefDto>> lessonsByChapter = new LinkedHashMap<>();
         List<CourseDtos.ChapterDto> chapters = new ArrayList<>();
-        Map<Long, String> chapterTitles = new HashMap<>();
+        Map<Long, String> chapterTitles = new LinkedHashMap<>();
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setLong(1, studentId);
             ps.setLong(2, courseId);
@@ -354,6 +368,33 @@ public final class CourseDao {
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setLong(1, studentId);
             ps.setLong(2, lessonId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(new CourseDtos.ResourceDto(
+                            rs.getLong("id"), rs.getString("title"), rs.getString("file_url"),
+                            rs.getString("file_type"), rs.getBoolean("required"),
+                            rs.getInt("completed") == 1, rs.getBoolean("withdrawn")));
+                }
+            }
+        }
+        return result;
+    }
+
+    /** 课时详情用：课程级通用资料（未绑定到具体课时）。 */
+    public static List<CourseDtos.ResourceDto> listCourseLevelResources(Connection connection,
+                                                                       long courseId,
+                                                                       long studentId)
+            throws SQLException {
+        String sql = "SELECT r.id, r.title, r.file_url, r.file_type, r.required, r.withdrawn, "
+                + "CASE WHEN rc.id IS NULL THEN 0 ELSE 1 END AS completed "
+                + "FROM course_resources r "
+                + "LEFT JOIN resource_completion rc ON rc.resource_id = r.id AND rc.student_id = ? "
+                + "WHERE r.course_id = ? AND r.lesson_id IS NULL AND r.withdrawn = FALSE "
+                + "ORDER BY r.required DESC, r.id";
+        List<CourseDtos.ResourceDto> result = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, studentId);
+            ps.setLong(2, courseId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     result.add(new CourseDtos.ResourceDto(
@@ -578,14 +619,94 @@ public final class CourseDao {
         }
     }
 
-    public static List<TeacherCourseRow> listCoursesByTeacher(Connection connection, long teacherId)
+    /** 更新课程封面地址（仅课程归属教师可改）。 */
+    public static void updateCover(Connection connection, long courseId, long teacherId,
+                                   String coverUrl) throws SQLException {
+        String sql = "UPDATE courses SET cover_img = ?, updated_at = ? "
+                + "WHERE id = ? AND teacher_id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, coverUrl);
+            ps.setObject(2, TimeUtil.utcNow());
+            ps.setLong(3, courseId);
+            ps.setLong(4, teacherId);
+            if (ps.executeUpdate() == 0) {
+                throw com.zhixing.smartlearning.exception.ApiException.notCourseOwner();
+            }
+        }
+    }
+
+    /** 课程是否已有学生选课（删除前的前置校验）。 */
+    public static int countEnrollments(Connection connection, long courseId) throws SQLException {
+        return countByCourse(connection, "SELECT COUNT(*) FROM course_enrollments WHERE course_id = ?",
+                courseId);
+    }
+
+    /** 课程是否已有学习记录（删除前的前置校验，保护历史学习数据）。 */
+    public static int countLearningProgress(Connection connection, long courseId) throws SQLException {
+        return countByCourse(connection,
+                "SELECT COUNT(*) FROM learning_progress WHERE course_id = ?", courseId);
+    }
+
+    private static int countByCourse(Connection connection, String sql, long courseId)
             throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
+    }
+
+    /** 课程托管视频的磁盘路径（删课前收集，事务提交后再删文件）。 */
+    public static List<String> listVideoStoragePaths(Connection connection, long courseId)
+            throws SQLException {
+        List<String> paths = new ArrayList<>();
+        String sql = "SELECT storage_path FROM videos WHERE course_id = ? AND storage_path IS NOT NULL";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    paths.add(rs.getString(1));
+                }
+            }
+        }
+        return paths;
+    }
+
+    /** 课程资料的磁盘文件标识（id + 扩展名）。 */
+    public static List<String[]> listResourceFiles(Connection connection, long courseId)
+            throws SQLException {
+        List<String[]> files = new ArrayList<>();
+        String sql = "SELECT id, file_type FROM course_resources WHERE course_id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    files.add(new String[]{String.valueOf(rs.getLong(1)), rs.getString(2)});
+                }
+            }
+        }
+        return files;
+    }
+
+    /** 物理删除课程（外键级联清理章节/课时/资料/讨论/考试等），调用方须先做数据保护校验。 */
+    public static boolean deleteCourse(Connection connection, long courseId, long teacherId)
+            throws SQLException {
+        String sql = "DELETE FROM courses WHERE id = ? AND teacher_id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            ps.setLong(2, teacherId);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    public static List<TeacherCourseRow> listCoursesByTeacher(Connection connection, long teacherId)            throws SQLException {
         String sql = "SELECT " + COURSE_COLUMNS_BASE
                 + ", (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id) "
                 + "AS student_count "
                 + "FROM courses c JOIN users u ON u.id = c.teacher_id "
                 + "LEFT JOIN course_categories cc ON cc.id = c.category_id "
-                + "WHERE c.teacher_id = ? ORDER BY c.updated_at DESC, c.id DESC";
+                + "WHERE c.teacher_id = ? ORDER BY (c.status = 'draft') ASC, c.updated_at DESC, c.id DESC";
         List<TeacherCourseRow> result = new ArrayList<>();
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setLong(1, teacherId);
@@ -982,3 +1103,5 @@ public final class CourseDao {
         }
     }
 }
+
+

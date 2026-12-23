@@ -180,6 +180,8 @@ public final class AppConfig {
         return "jdbc:mysql://" + get("DB_HOST", "127.0.0.1") + ":" + getInt("DB_PORT", 3306)
                 + "/" + get("DB_NAME", "smartlearning")
                 + "?useUnicode=true&characterEncoding=UTF-8&sslMode=DISABLED"
+                // 数据库里的 DATETIME 统一按 UTC 存储（UTC_TIMESTAMP()），driver 按 UTC 解释，展示时再换算东八区，
+                // 否则读出来会再叠加一次时区偏移，界面上的“更新于/今天”会整体偏 8 小时。
                 + "&allowPublicKeyRetrieval=true&connectionTimeZone=UTC";
     }
 
@@ -347,6 +349,20 @@ public final class AppConfig {
         return getInt("RESOURCE_MAX_SIZE_MB", 100);
     }
 
+    /** 课程封面存储目录（持久化，位于 Tomcat 部署目录之外，重新部署不会覆盖）。 */
+    public java.nio.file.Path coverStorageDir() {
+        String configured = get("COVER_STORAGE_DIR", "").trim();
+        if (!configured.isEmpty()) {
+            return java.nio.file.Path.of(configured);
+        }
+        String catalinaBase = System.getProperty("catalina.base");
+        if (catalinaBase != null && !catalinaBase.isBlank()) {
+            return java.nio.file.Path.of(catalinaBase, "covers");
+        }
+        return java.nio.file.Path.of(System.getProperty("user.home"),
+                "smartlearning", "covers");
+    }
+
     /**
      * 授权视频导入源主机白名单（逗号分隔）。
      * 为空时链接导入功能整体禁用——这是防滥用边界：只允许从授权资源站导入，绝非通用爬虫。
@@ -395,3 +411,8 @@ public final class AppConfig {
                 + ", REFRESH_TTL_DAYS=" + refreshTokenExpireDays();
     }
 }
+
+
+
+
+

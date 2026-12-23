@@ -1,5 +1,6 @@
 package com.zhixing.smartlearning.servlet;
 
+import com.zhixing.smartlearning.dto.business.CheckinDtos;
 import com.zhixing.smartlearning.dto.business.CommerceDtos;
 import com.zhixing.smartlearning.dto.business.CourseDtos;
 import com.zhixing.smartlearning.dto.business.ExamDtos;
@@ -9,6 +10,7 @@ import com.zhixing.smartlearning.dto.business.TeacherDtos;
 import com.zhixing.smartlearning.exception.ApiException;
 import com.zhixing.smartlearning.model.CurrentAuth;
 import com.zhixing.smartlearning.service.AiService;
+import com.zhixing.smartlearning.service.CheckinService;
 import com.zhixing.smartlearning.service.CommerceService;
 import com.zhixing.smartlearning.service.CourseService;
 import com.zhixing.smartlearning.service.ExamService;
@@ -375,6 +377,15 @@ public class BusinessApiServlet extends BaseJsonServlet {
             ctx.requireTeacher();
             return TeacherService.unpublishCourse(ctx.pathLong("id"), ctx.userId());
         });
+        delete("/api/v1/teacher/courses/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.deleteCourse(ctx.userId(), ctx.pathLong("id"));
+        });
+        post("/api/v1/teacher/courses/{id}/cover", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.uploadCourseCover(ctx.userId(), ctx.pathLong("id"),
+                    ctx.part("file"));
+        });
         post("/api/v1/teacher/courses/{id}/chapters", ctx -> {
             ctx.requireTeacher();
             long id = TeacherService.createChapter(ctx.pathLong("id"), ctx.userId(),
@@ -494,6 +505,41 @@ public class BusinessApiServlet extends BaseJsonServlet {
             return new TeacherDtos.IdDto(TeacherService.createAnnouncement(ctx.auth.user(),
                     ctx.body(TeacherDtos.CreateAnnouncementRequest.class)));
         });
+        get("/api/v1/teacher/announcements", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.listAnnouncements(ctx.userId());
+        });
+        post("/api/v1/teacher/announcements/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.updateAnnouncement(ctx.userId(), ctx.pathLong("id"),
+                    ctx.body(TeacherDtos.CreateAnnouncementRequest.class));
+        });
+        delete("/api/v1/teacher/announcements/{id}", ctx -> {
+            ctx.requireTeacher();
+            return TeacherService.deleteAnnouncement(ctx.userId(), ctx.pathLong("id"));
+        });
+        // ---------------- 课堂签到 ----------------
+        post("/api/v1/teacher/checkins", ctx -> {
+            ctx.requireTeacher();
+            return new TeacherDtos.IdDto(CheckinService.create(ctx.userId(),
+                    ctx.body(CheckinDtos.CreateCheckinRequest.class)));
+        });
+        get("/api/v1/teacher/checkins", ctx -> {
+            ctx.requireTeacher();
+            return CheckinService.listForTeacher(ctx.userId(),
+                    ctx.optionalLongParam("course_id"));
+        });
+        get("/api/v1/teacher/checkins/{id}", ctx -> {
+            ctx.requireTeacher();
+            return CheckinService.detail(ctx.userId(), ctx.pathLong("id"));
+        });
+        delete("/api/v1/teacher/checkins/{id}", ctx -> {
+            ctx.requireTeacher();
+            return CheckinService.delete(ctx.userId(), ctx.pathLong("id"));
+        });
+        get("/api/v1/checkins", ctx -> CheckinService.listForStudent(ctx.userId()));
+        post("/api/v1/checkins/{id}/checkin", ctx ->
+                CheckinService.checkin(ctx.userId(), ctx.pathLong("id")));
         post("/api/v1/teacher/live-sessions", ctx -> {
             ctx.requireTeacher();
             return new TeacherDtos.IdDto(TeacherService.createLive(ctx.auth.user(),

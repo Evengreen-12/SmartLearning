@@ -215,6 +215,17 @@ public final class VideoService {
             }
         }
         long size = Files.size(downloadedFile);
+        long maxBytes = AppConfig.get().videoMaxSizeMb() * 1024L * 1024L;
+        if (size > maxBytes) {
+            throw ApiException.validation(
+                    "视频大小超出上限（" + AppConfig.get().videoMaxSizeMb() + " MB）");
+        }
+
+        // 真实时长以文件容器为准（mvhd），客户端上报值仅在探测失败时兜底，
+        // 避免「课时完成判定」被错误时长放大或缩小。
+        int probed = com.zhixing.smartlearning.util.Mp4Probe.durationSeconds(downloadedFile);
+        Integer effectiveDuration = probed > 0 ? probed
+                : (durationSeconds != null && durationSeconds > 0 ? durationSeconds : null);
 
         // 文件落盘与 MD5 计算放到事务外（IO 异常独立处理，不污染数据库事务）
         String md5;
@@ -256,13 +267,14 @@ public final class VideoService {
                 VideoDao.markInvalid(connection, existing.id());
             }
             long videoId = VideoDao.insert(connection, lessonId, lesson.courseId(),
-                    originalName, stored[0].toString(), size, durationSeconds, md5, teacherId);
+                    originalName, stored[0].toString(), size, effectiveDuration, md5, teacherId);
             VideoDao.VideoRow row = VideoDao.findById(connection, videoId);
-            // 关键回写：学生端课时详情读取 course_lessons.video_url 才能播放
+            // 关键回写：学生端课时详情读取 course_lessons.video_url 才能播放；
+            // 课时时长同步为真实时长，保证列表展示与完成判定口径一致。
             VideoDao.bindLessonVideo(connection, lessonId, streamRelativePath(videoId),
-                    durationSeconds == null ? 0 : durationSeconds);
+                    effectiveDuration == null ? 0 : effectiveDuration);
             // 异步后置任务：为视频生成带时间戳的字幕分片（只预处理一次）
-            scheduleSegmentGeneration(videoId, durationSeconds);
+            scheduleSegmentGeneration(videoId, effectiveDuration);
             return toDto(row);
         });
     }

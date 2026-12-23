@@ -25,6 +25,9 @@ import java.util.Set;
  */
 public final class CourseService {
 
+    /** 单课时最长时长上限（秒）：4 小时，用于拦截异常上报，避免完成率被拉到不可达。 */
+    private static final int MAX_LESSON_SECONDS = 4 * 3600;
+
     private CourseService() {
     }
 
@@ -153,7 +156,10 @@ public final class CourseService {
                 String lastStudyText = row.lastLessonTitle() == null ? "尚未开始学习"
                         : TimeUtil.toRelativeText(row.lastStudiedAt()) + "学习 " + row.lastLessonTitle();
                 CourseDao.CourseRow course = row.course();
-                result.add(new CourseDtos.MyCourseDto(course.id(), course.title(), course.coverUrl(),
+                // 封面优先取课程实际上传的封面图（cover_img），没有才回退初始 cover_url
+                String cover = course.coverImg() != null && !course.coverImg().isBlank()
+                        ? course.coverImg() : course.coverUrl();
+                result.add(new CourseDtos.MyCourseDto(course.id(), course.title(), cover,
                         course.summary(), course.teacherName(), course.categoryName(),
                         completed ? "completed" : "learning", round(progress), lastStudyText));
             }
@@ -241,8 +247,18 @@ public final class CourseService {
             LearningDao.ProgressRow progress = LearningDao.findProgress(connection, studentId,
                     lessonId);
             List<CourseDtos.MaterialDto> materials = new ArrayList<>();
-            for (CourseDtos.ResourceDto resource : CourseDao.listLessonResources(connection,
-                    lessonId, studentId)) {
+            // 课时自有资料优先，其后追加课程级通用资料（lesson_id 为空），
+            // 保证学生在任意课时下都能看到该课程的全部课件。
+            List<CourseDtos.ResourceDto> materialRows = new ArrayList<>(
+                    CourseDao.listLessonResources(connection, lessonId, studentId));
+            materialRows.addAll(CourseDao.listCourseLevelResources(connection,
+                    lesson.courseId(), studentId));
+            for (CourseDtos.ResourceDto resource : materialRows) {
+                boolean duplicated = materials.stream()
+                        .anyMatch(existing -> existing.id() == resource.id());
+                if (duplicated) {
+                    continue;
+                }
                 materials.add(new CourseDtos.MaterialDto(resource.id(), resource.title(),
                         resource.fileUrl(), resource.fileType(), resource.required(),
                         resource.completed()));
@@ -310,8 +326,17 @@ public final class CourseService {
             if (!CourseDao.isEnrolled(connection, lesson.courseId(), studentId)) {
                 throw ApiException.notEnrolled();
             }
-            int duration = request.durationSeconds() != null && request.durationSeconds() > 0
-                    ? request.durationSeconds() : lesson.durationSeconds();
+            // 时长口径：托管视频以服务端探测值（videos.duration_seconds）为准，
+            // 其次客户端媒体元数据，最后回退课时设置值，避免客户端上报错误时长放大/缩小完成率。
+            VideoDao.VideoRow hosted = VideoDao.findByLesson(connection, lessonId);
+            int duration;
+            if (hosted != null && hosted.durationSeconds() != null && hosted.durationSeconds() > 0) {
+                duration = hosted.durationSeconds();
+            } else if (request.durationSeconds() != null && request.durationSeconds() > 0) {
+                duration = Math.min(request.durationSeconds(), MAX_LESSON_SECONDS);
+            } else {
+                duration = lesson.durationSeconds();
+            }
             int position = clamp(request.positionSeconds() == null ? 0 : request.positionSeconds(),
                     0, Math.max(0, duration));
             List<int[]> segments = new ArrayList<>();
@@ -327,6 +352,7 @@ public final class CourseService {
                     }
                 }
             }
+            int coveredBefore = LearningDao.coveredSeconds(connection, studentId, lessonId);
             LearningDao.addWatchSegments(connection, studentId, lessonId, segments);
             int covered = LearningDao.coveredSeconds(connection, studentId, lessonId);
             int required = (int) Math.ceil(Math.max(1, duration) * ratio);
@@ -335,14 +361,16 @@ public final class CourseService {
                     duration, completed);
             LearningDao.updateWatchedSeconds(connection, studentId, lessonId, covered, completed);
 
+            // 学习时长只按「新增的观看覆盖秒数」累计：重复提交同一区间不会重复计时
+            int addedCoverage = Math.max(0, covered - coveredBefore);
             int reported = request.watchedSeconds() == null ? 0 : request.watchedSeconds();
             if (reported <= 0) {
                 for (int[] segment : segments) {
                     reported += segment[1] - segment[0];
                 }
             }
-            LearningDao.recordSession(connection, studentId, lesson.courseId(), lessonId,
-                    Math.min(maxReport, Math.max(0, reported)));
+            int billable = Math.min(Math.min(maxReport, Math.max(0, reported)), addedCoverage);
+            LearningDao.recordSession(connection, studentId, lesson.courseId(), lessonId, billable);
 
             // 推荐埋点：完成课时（高权重行为，与完成判定同事务原子写入）
             if (completed) {
