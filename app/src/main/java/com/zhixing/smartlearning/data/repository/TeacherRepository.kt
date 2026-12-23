@@ -7,6 +7,7 @@ import com.zhixing.smartlearning.data.model.TeacherChapter
 import com.zhixing.smartlearning.data.model.TeacherCourse
 import com.zhixing.smartlearning.data.model.TeacherCourseStatus
 import com.zhixing.smartlearning.data.model.TeacherDashboard
+import com.zhixing.smartlearning.data.model.TeacherSchedule
 import com.zhixing.smartlearning.data.model.TeacherDiscussion
 import com.zhixing.smartlearning.data.model.TeacherDiscussionReply
 import com.zhixing.smartlearning.data.model.TeacherDiscussionStatus
@@ -81,7 +82,21 @@ object TeacherRepository {
             examCount = dto.examCount,
             liveCount = dto.liveCount,
             recentCourses = dto.recentCourses.map { it.toTeacherCourse() },
-            pendingDiscussions = dto.pendingDiscussions.map { it.toDiscussion() }
+            pendingDiscussions = dto.pendingDiscussions.map { it.toDiscussion() },
+            pendingGrading = dto.pendingGrading,
+            activeExamCount = dto.activeExamCount,
+            upcomingLiveCount = dto.upcomingLiveCount,
+            weeklyLearningCount = dto.weeklyLearningCount,
+            schedules = dto.schedules.map {
+                TeacherSchedule(
+                    kind = it.kind,
+                    id = it.id.toString(),
+                    title = it.title,
+                    courseTitle = it.courseTitle,
+                    timeText = it.timeText,
+                    status = it.status
+                )
+            }
         )
     }
 
@@ -416,3 +431,4 @@ object TeacherRepository {
         }
     }
 }
+

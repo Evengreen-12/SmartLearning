@@ -141,6 +141,9 @@ sealed class StudentDestination(val route: String) {
     /** 直播课堂 */
     data object StudyLive : StudentDestination("student/study/live")
 
+/** 课堂签到：查看场次并签到 */
+data object Checkins : StudentDestination("student/study/checkins")
+
     /** 直播观看页：稳定 liveId */
     data object LiveWatch : StudentDestination("student/live/{liveId}") {
         fun createRoute(liveId: String): String =

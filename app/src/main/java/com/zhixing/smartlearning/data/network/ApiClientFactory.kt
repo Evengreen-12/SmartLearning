@@ -46,7 +46,7 @@ object ApiClientFactory {
             .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             // 运行期服务器地址热切换：即使客户端是在旧地址下创建的，
             // 每个请求也会被改写到当前地址，避免切换后仍请求旧服务器。
-            .addInterceptor(DynamicBaseUrlInterceptor())
+            .addInterceptor(DynamicBaseUrlInterceptor(baseUrl))
             .addInterceptor(AuthHeaderInterceptor(sessionManager))
             .authenticator(TokenRefreshAuthenticator(sessionManager))
             .build()
@@ -62,19 +62,29 @@ object ApiClientFactory {
     /**
      * 把请求的 scheme/host/port 改写为当前 [ServerConfig.apiBaseUrl]。
      * Retrofit 已按 base URL 拼好 path，这里只换服务器位置，不改路径。
+     *
+     * 只对"用构建期默认地址创建的客户端"生效：
+     * App 启动时若仍使用默认地址（如 10.0.2.2:8080），之后用户在设置页改成局域网地址，
+     * 旧客户端需要热切换到新地址，否则仍打默认地址。
+     * 若客户端本身是用其它地址构建的（例如单元测试中的 MockWebServer、或已按新地址重建的客户端），
+     * 则严格按传入的 baseUrl 发请求，不被全局配置劫持。
      */
-    private class DynamicBaseUrlInterceptor : Interceptor {
+    private class DynamicBaseUrlInterceptor(baseUrl: String) : Interceptor {
+
+        private val origin = baseUrl.toHttpUrlOrNull()
+        private val defaultOrigin = ServerConfig.defaultApiBaseUrl.toHttpUrlOrNull()
+
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
             val base = ServerConfig.apiBaseUrl.toHttpUrlOrNull()
                 ?: return chain.proceed(request)
-            val current = request.url
-            if (current.scheme == base.scheme &&
-                current.host == base.host &&
-                current.port == base.port
-            ) {
+            val original = origin ?: return chain.proceed(request)
+            val default = defaultOrigin ?: return chain.proceed(request)
+            // 只有"构建期默认地址"的客户端才跟随运行时配置热切换
+            if (original.host != default.host || original.port != default.port) {
                 return chain.proceed(request)
             }
+            val current = request.url
             val rewritten = current.newBuilder()
                 .scheme(base.scheme)
                 .host(base.host)

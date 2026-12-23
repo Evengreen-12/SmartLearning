@@ -776,3 +776,20 @@ data class RecommendFeedItemDto(
 data class RecommendFeedDto(
     @SerializedName("items") val items: List<RecommendFeedItemDto> = emptyList()
 )
+
+
+data class StudentCheckinDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("course_id") val courseId: Long = 0,
+    @SerializedName("course_title") val courseTitle: String? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("start_at") val startAt: String? = null,
+    @SerializedName("end_at") val endAt: String? = null,
+    @SerializedName("active") val active: Boolean = false,
+    @SerializedName("checked") val checked: Boolean = false,
+    @SerializedName("checked_at") val checkedAt: String? = null
+)
+
+data class StudentCheckinListDto(
+    @SerializedName("items") val items: List<StudentCheckinDto> = emptyList()
+)

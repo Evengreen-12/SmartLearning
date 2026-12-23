@@ -47,7 +47,7 @@ object TeacherCourseRepository {
         level: String,
         publishNow: Boolean,
         coverUrl: String? = null
-    ) {
+    ): String {
         val id = apiCall {
             teacherApi.createCourse(
                 TeacherCourseRequest(
@@ -59,6 +59,7 @@ object TeacherCourseRepository {
         if (publishNow) {
             apiCall { teacherApi.publishCourse(id) }
         }
+        return id.toString()
     }
 
     suspend fun updateCourse(
@@ -82,6 +83,32 @@ object TeacherCourseRepository {
 
     suspend fun unpublishCourse(courseId: String) {
         apiCall { teacherApi.unpublishCourse(courseId.toRemoteId()) }
+    }
+
+    /** 删除课程：仅当没有学生选课与学习记录时后端允许删除，否则提示改用下架。 */
+    suspend fun deleteCourse(courseId: String) {
+        apiCall { teacherApi.deleteCourse(courseId.toRemoteId()) }
+    }
+
+    /** 上传课程封面（真实图片文件 → 后端持久化目录，返回带版本号的公开地址）。 */
+    suspend fun uploadCourseCover(
+        context: Context,
+        courseId: String,
+        uri: Uri,
+        name: String,
+        sizeBytes: Long = -1L,
+        mimeType: String? = null
+    ) {
+        val mime = (mimeType ?: context.contentResolver.getType(uri))
+            ?.toMediaTypeOrNull() ?: "image/*".toMediaTypeOrNull()
+        val body = com.zhixing.smartlearning.data.upload.ContentUriRequestBody(
+            context = context,
+            uri = uri,
+            mediaType = mime,
+            declaredLength = sizeBytes
+        )
+        val part = MultipartBody.Part.createFormData("file", name, body)
+        apiCall { teacherApi.uploadCourseCover(courseId.toRemoteId(), part) }
     }
 
     // ---------------- 章节 / 课时 ----------------
@@ -136,7 +163,7 @@ object TeacherCourseRepository {
 
     // ---------------- 资料 ----------------
 
-    /** 上传真实课件文件（multipart），文件内容从所选 content:// 流式读取。 */
+    /** 上传真实课件文件（multipart），文件内容从所选 content:// 流式读取并回调真实进度。 */
     suspend fun uploadMaterial(
         context: Context,
         courseId: String,
@@ -144,18 +171,23 @@ object TeacherCourseRepository {
         lessonId: String,
         uri: Uri,
         name: String,
-        type: String
+        type: String,
+        sizeBytes: Long = -1L,
+        mimeType: String? = null,
+        onProgress: (Float) -> Unit = {},
+        isCancelled: () -> Boolean = { false }
     ) {
-        val resolver = context.contentResolver
-        val mime = resolver.getType(uri)?.toMediaTypeOrNull()
-        val fileBody = object : RequestBody() {
-            override fun contentType() = mime
-            override fun writeTo(sink: BufferedSink) {
-                val input = resolver.openInputStream(uri)
-                    ?: throw IllegalStateException("无法读取所选文件")
-                input.use { stream -> sink.writeAll(stream.source()) }
-            }
-        }
+        val mime = (mimeType ?: context.contentResolver.getType(uri))?.toMediaTypeOrNull()
+        val fileBody = com.zhixing.smartlearning.data.upload.ContentUriRequestBody(
+            context = context,
+            uri = uri,
+            mediaType = mime,
+            declaredLength = sizeBytes,
+            onProgress = { sent, total ->
+                if (total > 0) onProgress((sent.toFloat() / total).coerceIn(0f, 1f))
+            },
+            isCancelled = isCancelled
+        )
         val part = MultipartBody.Part.createFormData("file", name, fileBody)
         val textType = "text/plain".toMediaTypeOrNull()
         apiCall {
@@ -177,21 +209,38 @@ object TeacherCourseRepository {
         lessonId: String,
         uri: Uri,
         name: String,
-        durationSeconds: Int? = null
-    ) {
-        val resolver = context.contentResolver
-        val mime = resolver.getType(uri)?.toMediaTypeOrNull() ?: "video/*".toMediaTypeOrNull()
-        val fileBody = object : RequestBody() {
-            override fun contentType() = mime
-            override fun writeTo(sink: BufferedSink) {
-                val input = resolver.openInputStream(uri)
-                    ?: throw IllegalStateException("无法读取所选视频")
-                input.use { stream -> sink.writeAll(stream.source()) }
-            }
-        }
+        durationSeconds: Int? = null,
+        sizeBytes: Long = -1L,
+        mimeType: String? = null,
+        onProgress: (Float) -> Unit = {},
+        isCancelled: () -> Boolean = { false }
+    ): com.zhixing.smartlearning.data.remote.TeacherVideoDto {
+        val mime = (mimeType ?: context.contentResolver.getType(uri))
+            ?.toMediaTypeOrNull() ?: "video/*".toMediaTypeOrNull()
+        val fileBody = com.zhixing.smartlearning.data.upload.ContentUriRequestBody(
+            context = context,
+            uri = uri,
+            mediaType = mime,
+            declaredLength = sizeBytes,
+            onProgress = { sent, total ->
+                if (total > 0) onProgress((sent.toFloat() / total).coerceIn(0f, 1f))
+            },
+            isCancelled = isCancelled
+        )
         val part = MultipartBody.Part.createFormData("file", name, fileBody)
-        apiCall { teacherApi.uploadLessonVideo(lessonId.toRemoteId(), durationSeconds, part) }
+        return apiCall {
+            teacherApi.uploadLessonVideo(lessonId.toRemoteId(), durationSeconds, part)
+        }
     }
+
+    /** 删除课时资料（服务端会同时删除磁盘文件与数据库记录）。 */
+    suspend fun deleteMaterial(resourceId: String) {
+        apiCall { teacherApi.deleteResource(resourceId.toRemoteId()) }
+    }
+
+    /** 查询课时已绑定的托管视频（用于教师端预览与替换前确认）。 */
+    suspend fun lessonVideos(lessonId: String): List<com.zhixing.smartlearning.data.remote.TeacherVideoDto> =
+        apiCall { teacherApi.lessonVideos(lessonId.toRemoteId()) }.items
 
     private fun formatSize(sizeBytes: Long): String = when {
         sizeBytes >= 1024L * 1024 * 1024 ->
@@ -221,7 +270,8 @@ object TeacherCourseRepository {
         level = CourseLevel.labelOf(level),
         status = toStatus(status),
         studentCount = studentCount,
-        updatedAt = updatedAt.orEmpty()
+        updatedAt = updatedAt.orEmpty(),
+        coverImg = coverImg
     )
 
     private fun TeacherCourseDetailDto.toTeacherCourse(): TeacherCourse = TeacherCourse(
@@ -233,6 +283,7 @@ object TeacherCourseRepository {
         status = toStatus(status),
         studentCount = studentCount,
         updatedAt = updatedAt.orEmpty(),
+        coverImg = coverImg,
         chapters = chapters.map { chapter ->
             TeacherChapter(
                 id = chapter.id.toString(),

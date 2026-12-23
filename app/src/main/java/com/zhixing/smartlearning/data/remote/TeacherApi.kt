@@ -34,6 +34,13 @@ interface TeacherApi {
     @POST("api/v1/teacher/courses/{id}/unpublish")
     suspend fun unpublishCourse(@Path("id") courseId: Long): MessageDto
 
+    @DELETE("api/v1/teacher/courses/{id}")
+    suspend fun deleteCourse(@Path("id") courseId: Long): MessageDto
+
+    @Multipart
+    @POST("api/v1/teacher/courses/{id}/cover")
+    suspend fun uploadCourseCover(@Path("id") courseId: Long, @Part file: MultipartBody.Part): MessageDto
+
     // ---- 章节 / 课时 ----
     @POST("api/v1/teacher/courses/{id}/chapters")
     suspend fun createChapter(@Path("id") courseId: Long, @Body body: ChapterRequest): IdDto
@@ -67,6 +74,10 @@ interface TeacherApi {
         @Query("duration_seconds") durationSeconds: Int?,
         @Part file: MultipartBody.Part
     ): TeacherVideoDto
+
+    /** 课时已绑定的托管视频（用于教师端预览）。 */
+    @GET("api/v1/teacher/lessons/{id}/videos")
+    suspend fun lessonVideos(@Path("id") lessonId: Long): TeacherVideoListDto
 
     // ---- 资料 ----
     @Multipart
@@ -139,6 +150,35 @@ interface TeacherApi {
     // ---- 讨论管理 ----
     @GET("api/v1/teacher/discussions")
     suspend fun discussions(@Query("course_id") courseId: Long? = null): TeacherDiscussionListDto
+
+    // ---- 公告管理 ----
+    @GET("api/v1/teacher/announcements")
+    suspend fun teacherAnnouncements(): TeacherAnnouncementListDto
+
+    @POST("api/v1/teacher/announcements")
+    suspend fun createAnnouncement(@Body body: TeacherAnnouncementRequest): IdDto
+
+    @POST("api/v1/teacher/announcements/{id}")
+    suspend fun updateAnnouncement(
+        @Path("id") announcementId: Long,
+        @Body body: TeacherAnnouncementRequest
+    ): MessageDto
+
+    @DELETE("api/v1/teacher/announcements/{id}")
+    suspend fun deleteAnnouncement(@Path("id") announcementId: Long): MessageDto
+
+    // ---- 课堂签到 ----
+    @GET("api/v1/teacher/checkins")
+    suspend fun checkins(@Query("course_id") courseId: Long? = null): TeacherCheckinListDto
+
+    @POST("api/v1/teacher/checkins")
+    suspend fun createCheckin(@Body body: CheckinCreateRequest): IdDto
+
+    @GET("api/v1/teacher/checkins/{id}")
+    suspend fun checkinDetail(@Path("id") sessionId: Long): TeacherCheckinDetailDto
+
+    @DELETE("api/v1/teacher/checkins/{id}")
+    suspend fun deleteCheckin(@Path("id") sessionId: Long): MessageDto
 }
 
 data class TeacherCourseDto(
@@ -150,7 +190,8 @@ data class TeacherCourseDto(
     @SerializedName("level") val level: String? = null,
     @SerializedName("status") val status: String? = null,
     @SerializedName("student_count") val studentCount: Int = 0,
-    @SerializedName("updated_at") val updatedAt: String? = null
+    @SerializedName("updated_at") val updatedAt: String? = null,
+    @SerializedName("cover_img") val coverImg: String? = null
 )
 
 data class TeacherCourseListDto(
@@ -175,6 +216,7 @@ data class TeacherCourseDetailDto(
     @SerializedName("status") val status: String? = null,
     @SerializedName("student_count") val studentCount: Int = 0,
     @SerializedName("updated_at") val updatedAt: String? = null,
+    @SerializedName("cover_img") val coverImg: String? = null,
     @SerializedName("chapters") val chapters: List<TeacherChapterDto> = emptyList()
 )
 
@@ -193,8 +235,11 @@ data class TeacherLessonDto(
     @SerializedName("materials") val materials: List<TeacherMaterialDto> = emptyList()
 )
 
-data class TeacherVideoDto(
-    @SerializedName("id") val id: Long,
+data class TeacherVideoListDto(
+    @SerializedName("items") val items: List<TeacherVideoDto> = emptyList()
+)
+
+data class TeacherVideoDto(    @SerializedName("id") val id: Long,
     @SerializedName("lesson_id") val lessonId: Long = 0,
     @SerializedName("course_id") val courseId: Long = 0,
     @SerializedName("original_name") val originalName: String? = null,
@@ -241,7 +286,21 @@ data class TeacherDashboardDto(
     @SerializedName("live_count") val liveCount: Int = 0,
     @SerializedName("pending_discussion_count") val pendingDiscussionCount: Int = 0,
     @SerializedName("recent_courses") val recentCourses: List<TeacherCourseDto> = emptyList(),
-    @SerializedName("pending_discussions") val pendingDiscussions: List<TeacherDiscussionDto> = emptyList()
+    @SerializedName("pending_discussions") val pendingDiscussions: List<TeacherDiscussionDto> = emptyList(),
+    @SerializedName("pending_grading") val pendingGrading: Int = 0,
+    @SerializedName("active_exam_count") val activeExamCount: Int = 0,
+    @SerializedName("upcoming_live_count") val upcomingLiveCount: Int = 0,
+    @SerializedName("weekly_learning_count") val weeklyLearningCount: Int = 0,
+    @SerializedName("schedules") val schedules: List<TeacherScheduleDto> = emptyList()
+)
+
+data class TeacherScheduleDto(
+    @SerializedName("kind") val kind: String = "",
+    @SerializedName("id") val id: Long = 0,
+    @SerializedName("title") val title: String = "",
+    @SerializedName("course_title") val courseTitle: String = "",
+    @SerializedName("time_text") val timeText: String = "",
+    @SerializedName("status") val status: String = ""
 )
 
 data class TeacherQuestionOptionDto(
@@ -392,4 +451,57 @@ data class TeacherGradeItem(
 data class TeacherGradeRequest(
     @SerializedName("answers") val answers: List<TeacherGradeItem>,
     @SerializedName("release_result") val releaseResult: Boolean = false
+)
+
+data class TeacherAnnouncementDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("course_id") val courseId: Long? = null,
+    @SerializedName("course_title") val courseTitle: String? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("content") val content: String? = null,
+    @SerializedName("published_at") val publishedAt: String? = null
+)
+
+data class TeacherAnnouncementListDto(
+    @SerializedName("items") val items: List<TeacherAnnouncementDto> = emptyList()
+)
+
+data class TeacherAnnouncementRequest(
+    @SerializedName("course_id") val courseId: Long? = null,
+    @SerializedName("title") val title: String,
+    @SerializedName("content") val content: String
+)
+
+data class TeacherCheckinDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("course_id") val courseId: Long = 0,
+    @SerializedName("course_title") val courseTitle: String? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("start_at") val startAt: String? = null,
+    @SerializedName("end_at") val endAt: String? = null,
+    @SerializedName("active") val active: Boolean = false,
+    @SerializedName("total_students") val totalStudents: Int = 0,
+    @SerializedName("checked_count") val checkedCount: Int = 0
+)
+
+data class TeacherCheckinListDto(
+    @SerializedName("items") val items: List<TeacherCheckinDto> = emptyList()
+)
+
+data class TeacherCheckinRecordDto(
+    @SerializedName("student_id") val studentId: Long,
+    @SerializedName("student_name") val studentName: String? = null,
+    @SerializedName("username") val username: String? = null,
+    @SerializedName("checked_at") val checkedAt: String? = null
+)
+
+data class TeacherCheckinDetailDto(
+    @SerializedName("session") val session: TeacherCheckinDto,
+    @SerializedName("records") val records: List<TeacherCheckinRecordDto> = emptyList()
+)
+
+data class CheckinCreateRequest(
+    @SerializedName("course_id") val courseId: Long,
+    @SerializedName("title") val title: String,
+    @SerializedName("duration_minutes") val durationMinutes: Int
 )

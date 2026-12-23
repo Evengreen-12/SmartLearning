@@ -86,13 +86,14 @@ import com.zhixing.smartlearning.data.remote.SubmitResultDto
 import com.zhixing.smartlearning.data.remote.TaskItemDto
 import com.zhixing.smartlearning.data.remote.TodoDto
 import com.zhixing.smartlearning.data.remote.WrongQuestionDto
+import com.zhixing.smartlearning.data.settings.ServerConfig
 
 /** DTO → 领域模型映射。所有可选文本统一回退为空串，避免 UI 展示 null。 */
 
 internal fun CourseDto.toCourse(): Course = Course(
     id = id.toString(),
     title = title.orEmpty(),
-    coverUrl = coverUrl,
+    coverUrl = ServerConfig.absoluteUrl(coverUrl),
     description = description.orEmpty(),
     teacher = teacher.orEmpty(),
     category = category.orEmpty(),
@@ -110,7 +111,7 @@ internal fun CourseDto.toCourse(): Course = Course(
 internal fun RecommendationDto.toCourse(): Course = Course(
     id = id.toString(),
     title = title.orEmpty(),
-    coverUrl = coverUrl,
+    coverUrl = ServerConfig.absoluteUrl(coverUrl),
     description = description.orEmpty(),
     teacher = teacher.orEmpty(),
     category = category.orEmpty(),
@@ -121,7 +122,7 @@ internal fun RecommendationDto.toCourse(): Course = Course(
 internal fun MyCourseDto.toCourse(): Course = Course(
     id = id.toString(),
     title = title.orEmpty(),
-    coverUrl = coverUrl,
+    coverUrl = ServerConfig.absoluteUrl(coverUrl),
     description = description.orEmpty(),
     teacher = teacher.orEmpty(),
     category = category.orEmpty(),
@@ -131,7 +132,7 @@ internal fun MyCourseDto.toCourse(): Course = Course(
 internal fun CourseDetailDto.toDetail(): CourseDetail = CourseDetail(
     id = id.toString(),
     title = title.orEmpty(),
-    coverUrl = coverUrl,
+    coverUrl = ServerConfig.absoluteUrl(coverUrl),
     description = description.orEmpty(),
     teacher = teacher.orEmpty(),
     objectives = objectives,
@@ -584,3 +585,4 @@ internal fun LearningRecordDto.toLearningRecord(): LearningRecord = LearningReco
     lessonTitle = lessonTitle.orEmpty(),
     studiedAt = studiedAt.orEmpty()
 )
+

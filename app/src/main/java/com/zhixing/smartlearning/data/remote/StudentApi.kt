@@ -92,6 +92,13 @@ interface StudentApi {
     @GET("api/v1/announcements/{id}")
     suspend fun announcement(@Path("id") announcementId: Long): AnnouncementDto
 
+    // ---------------- 课堂签到 ----------------
+    @GET("api/v1/checkins")
+    suspend fun checkins(): StudentCheckinListDto
+
+    @POST("api/v1/checkins/{id}/checkin")
+    suspend fun checkin(@Path("id") sessionId: Long): MessageDto
+
     // ---------------- 考试 ----------------
     @GET("api/v1/exams")
     suspend fun exams(@Query("course_id") courseId: Long? = null): ExamListDto

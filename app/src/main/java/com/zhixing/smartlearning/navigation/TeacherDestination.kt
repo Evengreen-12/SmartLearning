@@ -50,6 +50,12 @@ sealed class TeacherDestination(val route: String) {
     /** 讨论管理 */
     data object DiscussionManage : TeacherDestination("teacher/discussions")
 
+/** 公告管理：教师发布 / 编辑 / 撤回公告 */
+data object AnnouncementManage : TeacherDestination("teacher/announcements")
+
+/** 课堂签到：发起、查看名单、删除 */
+data object CheckinManage : TeacherDestination("teacher/checkins")
+
     companion object {
         const val ARG_COURSE_ID = "courseId"
         const val ARG_CHAPTER_ID = "chapterId"

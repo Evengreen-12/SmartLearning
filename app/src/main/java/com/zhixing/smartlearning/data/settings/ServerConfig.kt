@@ -102,6 +102,20 @@ object ServerConfig {
         return true
     }
 
+
+    /** 把服务端返回的相对资源路径（如 `/api/v1/covers/24`）补成可直接加载的绝对地址。 */
+    fun absoluteUrl(path: String?): String? {
+        val value = path?.trim().orEmpty()
+        if (value.isEmpty()) return null
+        if (value.startsWith("http://", ignoreCase = true) ||
+            value.startsWith("https://", ignoreCase = true)
+        ) {
+            return value
+        }
+        val base = apiBaseUrl.trimEnd('/')
+        return if (value.startsWith("/")) base + value else "$base/$value"
+    }
+
     /** 恢复为构建期默认地址。 */
     fun resetToDefault() {
         apiBaseUrl = defaultApiBaseUrl
@@ -113,3 +127,4 @@ object ServerConfig {
         _version.value = _version.value + 1
     }
 }
+

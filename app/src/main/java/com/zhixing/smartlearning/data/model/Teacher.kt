@@ -47,6 +47,8 @@ data class TeacherCourse(
     val status: TeacherCourseStatus,
     val studentCount: Int,
     val updatedAt: String,
+    /** 服务端返回的封面地址（可能是相对路径 /api/v1/covers/{id}） */
+    val coverImg: String? = null,
     val chapters: MutableList<TeacherChapter> = mutableListOf()
 )
 
@@ -109,8 +111,25 @@ data class TeacherDashboard(
     val examCount: Int,
     val liveCount: Int,
     val recentCourses: List<TeacherCourse>,
-    val pendingDiscussions: List<TeacherDiscussion>
+    val pendingDiscussions: List<TeacherDiscussion>,
+    val pendingGrading: Int = 0,
+    val activeExamCount: Int = 0,
+    val upcomingLiveCount: Int = 0,
+    val weeklyLearningCount: Int = 0,
+    val schedules: List<TeacherSchedule> = emptyList()
 )
+
+/** 工作台待办：进行中的考试或待开播的直播。 */
+data class TeacherSchedule(
+    val kind: String,
+    val id: String,
+    val title: String,
+    val courseTitle: String,
+    val timeText: String,
+    val status: String
+) {
+    val isExam: Boolean get() = kind == "exam"
+}
 
 enum class QuestionType(val label: String) {
     SINGLE("单选题"),
@@ -204,4 +223,14 @@ data class TeacherLiveSession(
     val pushUrl: String,
     val playbackUrl: String,
     val messages: MutableList<TeacherLiveMessage> = mutableListOf()
+)
+
+/** 教师端公告（列表 / 编辑 / 撤回） */
+data class TeacherAnnouncement(
+    val id: String,
+    val courseId: String? = null,
+    val courseTitle: String? = null,
+    val title: String,
+    val content: String,
+    val publishedAt: String
 )
