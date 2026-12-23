@@ -160,6 +160,8 @@ fun StudentShell(onLogout: () -> Unit) {
                     },
                     onOpenCourses = { navigateToTab(StudentDestination.Courses.route) },
                     onOpenStudy = { navigateToTab(StudentDestination.Study.route) },
+
+                    // 调用回调函数，AI 助手，将课程ID传入跳转到AiAssistantScreen
                     onOpenAiAssistant = { cid ->
                         navController.navigate(StudentDestination.AiAssistant.createRoute(cid))
                     }

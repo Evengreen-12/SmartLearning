@@ -50,7 +50,8 @@ object ApiClientFactory {
             .addInterceptor(AuthHeaderInterceptor(sessionManager))
             .authenticator(TokenRefreshAuthenticator(sessionManager))
             .build()
-
+            
+// Retrofit 把 AiChatRequest 转成 JSON
         return Retrofit.Builder()
             .baseUrl(baseUrl)
             .client(okHttpClient)

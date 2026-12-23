@@ -190,6 +190,78 @@ public final class PortalDao {
         }
     }
 
+    /** 取课程标题，用于收藏时补全标题；课程不存在返回 null。 */
+    public static String courseTitle(Connection connection, long courseId) throws SQLException {
+        String sql = "SELECT title FROM courses WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString("title") : null;
+            }
+        }
+    }
+
+    /** 查某学生对某课程的收藏记录（含已撤回），用于收藏幂等与状态回显。 */
+    public static FavoriteRow findFavoriteByCourse(Connection connection, long studentId,
+                                                  long courseId) throws SQLException {
+        String sql = "SELECT f.id, f.course_id, c.title AS course_title, f.title, f.summary, "
+                + "f.updated_at, f.withdrawn FROM favorites f "
+                + "JOIN courses c ON c.id = f.course_id "
+                + "WHERE f.student_id = ? AND f.course_id = ? ORDER BY f.id LIMIT 1";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, studentId);
+            ps.setLong(2, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return new FavoriteRow(rs.getLong("id"), rs.getLong("course_id"),
+                            rs.getString("course_title"), rs.getString("title"),
+                            rs.getString("summary"),
+                            rs.getObject("updated_at", LocalDateTime.class),
+                            rs.getBoolean("withdrawn"));
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 新增收藏记录，返回自增主键。 */
+    public static long insertFavorite(Connection connection, long studentId, long courseId,
+                                      String title, String summary, LocalDateTime now)
+            throws SQLException {
+        String sql = "INSERT INTO favorites (student_id, course_id, title, summary, "
+                + "withdrawn, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)";
+        try (PreparedStatement ps = connection.prepareStatement(sql,
+                java.sql.Statement.RETURN_GENERATED_KEYS)) {
+            ps.setLong(1, studentId);
+            ps.setLong(2, courseId);
+            ps.setString(3, title);
+            ps.setString(4, summary);
+            ps.setObject(5, now);
+            ps.setObject(6, now);
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
+                    return keys.getLong(1);
+                }
+            }
+        }
+        throw ApiException.internal();
+    }
+
+    /** 复用旧记录：撤回状态复位并刷新标题/简介/时间。 */
+    public static void restoreFavorite(Connection connection, long favoriteId, String title,
+                                       String summary, LocalDateTime now) throws SQLException {
+        String sql = "UPDATE favorites SET title = ?, summary = ?, withdrawn = 0, updated_at = ? "
+                + "WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, title);
+            ps.setString(2, summary);
+            ps.setObject(3, now);
+            ps.setLong(4, favoriteId);
+            ps.executeUpdate();
+        }
+    }
+
     public static List<NoteRow> listNotes(Connection connection, long studentId)
             throws SQLException {
         String sql = "SELECT n.id, n.course_id, c.title AS course_title, n.lesson_id, "

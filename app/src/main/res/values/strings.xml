@@ -154,6 +154,10 @@
     <string name="course_section_difficulty">课程难度</string>
     <string name="course_chapters">章节目录</string>
     <string name="course_subscribe">订阅课程</string>
+    <string name="course_favorite_add">收藏课程</string>
+    <string name="course_favorite_remove">取消收藏</string>
+    <string name="course_favorite_added">已加入我的收藏，推荐会参考你的兴趣</string>
+    <string name="course_favorite_removed">已取消收藏</string>
     <string name="course_continue_learning">继续学习</string>
     <string name="course_need_subscribe">订阅课程后可观看课时</string>
     <string name="course_enroll_failed">订阅失败，请重试</string>

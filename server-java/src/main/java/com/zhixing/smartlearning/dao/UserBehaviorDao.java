@@ -15,9 +15,10 @@ import java.util.Set;
  * 用户行为日志 DAO：协同过滤的数据源。
  *
  * <p>行为类型与隐式评分权重（完成课时最高、浏览最低，其余介于两者之间）：
- * browse=浏览课程(1.0)、view_video=进入视频学习(2.0)、
+ * browse=浏览课程(1.0)、view_video=进入视频学习(2.0)、favorite=收藏课程(3.0)、
  * complete_lesson=完成课时(4.0)、exam_submit=考试提交(5.0)。
- * 为防止刷分，同一用户对同一课程的同类行为在时间窗口内只记录一次。</p>
+ * 收藏的权重高于"看了但没学完"的轻度行为、低于"真学完/真交卷"的强行为，
+ * 用于把学生的主动兴趣偏好带进推荐。为防止刷分，同一用户对同一课程的同类行为在时间窗口内只记录一次。</p>
  */
 public final class UserBehaviorDao {
 
@@ -26,6 +27,7 @@ public final class UserBehaviorDao {
 
     public static final String TYPE_BROWSE = "browse";
     public static final String TYPE_VIEW_VIDEO = "view_video";
+    public static final String TYPE_FAVORITE = "favorite";
     public static final String TYPE_COMPLETE_LESSON = "complete_lesson";
     public static final String TYPE_EXAM_SUBMIT = "exam_submit";
 
@@ -33,6 +35,7 @@ public final class UserBehaviorDao {
     public static double weightOf(String behaviorType) {
         return switch (behaviorType) {
             case TYPE_VIEW_VIDEO -> 2.0;//看视频 2
+            case TYPE_FAVORITE -> 3.0;//收藏课程 3
             case TYPE_COMPLETE_LESSON -> 4.0;//完成课时 4
             case TYPE_EXAM_SUBMIT -> 5.0;//交卷 5
             case TYPE_BROWSE -> 1.0; //浏览 1

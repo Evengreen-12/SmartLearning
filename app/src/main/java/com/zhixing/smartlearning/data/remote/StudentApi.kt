@@ -176,9 +176,14 @@ interface StudentApi {
     suspend fun liveSessions(@Query("course_id") courseId: Long? = null): LiveSessionListDto
 
     // ---------------- AI 助教 ----------------
+   
+   
+    //把 AiChatRequest 对象 POST 到 /api/v1/ai/chat
     @POST("api/v1/ai/chat")
     suspend fun aiChat(@Body body: AiChatRequest): AiChatResponse
 
+
+    
     /** 章节整体 AI 总结（缓存优先） */
     @GET("api/v1/ai/chapters/{id}/summary")
     suspend fun aiChapterSummary(@Path("id") chapterId: Long): AiChapterSummaryDto
@@ -226,6 +231,9 @@ interface StudentApi {
     // ---------------- 学习资产 ----------------
     @GET("api/v1/assets/favorites")
     suspend fun favorites(): FavoriteListDto
+
+    @POST("api/v1/assets/favorites")
+    suspend fun addFavorite(@Body body: AddFavoriteRequest): FavoriteDto
 
     @DELETE("api/v1/assets/favorites/{id}")
     suspend fun deleteFavorite(@Path("id") favoriteId: Long): MessageDto

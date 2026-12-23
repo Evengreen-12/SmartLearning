@@ -5,6 +5,7 @@ import com.zhixing.smartlearning.dao.DiscussionDao;
 import com.zhixing.smartlearning.dao.ExamDao;
 import com.zhixing.smartlearning.dao.LearningDao;
 import com.zhixing.smartlearning.dao.PortalDao;
+import com.zhixing.smartlearning.dao.UserBehaviorDao;
 import com.zhixing.smartlearning.db.Tx;
 import com.zhixing.smartlearning.dto.business.CourseDtos;
 import com.zhixing.smartlearning.dto.business.PortalDtos;
@@ -388,6 +389,47 @@ public final class LearnerService {
             PortalDao.deleteFavorite(connection, studentId, favoriteId);
             return new CourseDtos.MessageDto("已取消收藏");
         });
+    }
+
+    /**
+     * 新增课程收藏（幂等）。
+     *
+     * <p>同一学生对同一课程重复收藏不会产生多条记录：若已存在（含已撤回）则复位并刷新标题/简介。
+     * 收藏成功后写入 behavior 埋点 {@code favorite}（权重 3.0），作为推荐协同过滤的主动兴趣信号。</p>
+     */
+    public static PortalDtos.FavoriteDto addFavorite(long studentId,
+                                                     PortalDtos.AddFavoriteRequest request) {
+        if (request == null || request.courseId() == null) {
+            throw ApiException.validation("缺少课程 ID");
+        }
+        long courseId = request.courseId();
+        PortalDao.FavoriteRow row = Tx.inTransaction(connection -> {
+            String courseTitle = PortalDao.courseTitle(connection, courseId);
+            if (courseTitle == null) {
+                throw ApiException.courseNotFound();
+            }
+            String title = request.title() == null || request.title().isBlank()
+                    ? courseTitle : request.title().trim();
+            String summary = request.summary() == null ? "" : request.summary().trim();
+            LocalDateTime now = TimeUtil.utcNow();
+            PortalDao.FavoriteRow exist =
+                    PortalDao.findFavoriteByCourse(connection, studentId, courseId);
+            if (exist != null) {
+                PortalDao.restoreFavorite(connection, exist.id(), title, summary, now);
+            } else {
+                PortalDao.insertFavorite(connection, studentId, courseId, title, summary, now);
+            }
+            return PortalDao.findFavoriteByCourse(connection, studentId, courseId);
+        });
+        // 主动兴趣信号：参与推荐矩阵（内部独立事务且吞异常，失败不影响收藏本身）
+        RecommendationService.recordBehavior(studentId, courseId,
+                UserBehaviorDao.TYPE_FAVORITE);
+        if (row == null) {
+            throw ApiException.internal();
+        }
+        return new PortalDtos.FavoriteDto(row.id(), row.courseId(), row.courseTitle(),
+                row.title(), row.summary(), TimeUtil.toRelativeText(row.updatedAt()),
+                row.withdrawn());
     }
 
     public static List<PortalDtos.NoteDto> notes(long studentId) {

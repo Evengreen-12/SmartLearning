@@ -270,8 +270,13 @@ public class BusinessApiServlet extends BaseJsonServlet {
                 LearnerService.liveSession(ctx.userId(), ctx.pathLong("id")));
 
         // ---------------- AI ----------------
+
+        //服务器收到这个 POST 请求，交给 AiService.chat() 处理。
+        //把请求体 JSON 解析成 Java 对象
         post("/api/v1/ai/chat", ctx -> AiService.chat(ctx.userId(), ctx.role(),
                 ctx.body(PortalDtos.AiChatRequest.class)));
+
+
         get("/api/v1/ai/conversations/{id}", ctx ->
                 AiService.conversation(ctx.userId(), ctx.pathLong("id")));
         // 章节整体 AI 总结（缓存优先）
@@ -299,6 +304,8 @@ public class BusinessApiServlet extends BaseJsonServlet {
         });
         get("/api/v1/assets/favorites", ctx ->
                 new PortalDtos.FavoriteListDto(LearnerService.favorites(ctx.userId())));
+        post("/api/v1/assets/favorites", ctx -> LearnerService.addFavorite(ctx.userId(),
+                ctx.body(PortalDtos.AddFavoriteRequest.class)));
         delete("/api/v1/assets/favorites/{id}", ctx ->
                 LearnerService.deleteFavorite(ctx.userId(), ctx.pathLong("id")));
         get("/api/v1/assets/notes", ctx ->

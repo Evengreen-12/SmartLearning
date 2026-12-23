@@ -70,13 +70,20 @@ fun AiAssistantScreen(
     val sendFailedText = stringResource(R.string.ai_assistant_failed)
 
     fun send() {
+        //拿输入框文字，去首尾空格
         val text = input.trim()
+        //空内容不发；正在发送就忽略，防重复点击
         if (text.isEmpty() || sending) return
         input = ""
+        //先把用户问题加进聊天列表，立刻上屏
         messages = messages + AiChatMessage(text, fromUser = true)
+        //标记“发送中”，按钮变禁用、显示“思考中”
         sending = true
+
+        //启动协程，去后台发网络请求
         scope.launch {
             try {
+                //调用仓库层，拿到回答
                 val reply = AiRepository.chat(courseId, text, conversationId)
                 conversationId = reply.conversationId
                 messages = messages + AiChatMessage(reply.answer, fromUser = false)

@@ -15,6 +15,7 @@ data class AiReply(
  * AI 课程助教：由服务端调用大模型（DeepSeek），客户端不持有任何 API Key。
  * 未配置或上游失败时抛出服务端错误信息，界面如实提示，不伪造回答。
  */
+
 object AiRepository {
 
     private val api get() = StudentServiceLocator.api
@@ -27,7 +28,9 @@ object AiRepository {
     ): AiReply {
         val dto = apiCall {
             api.aiChat(
+            // 组装请求 = 把页面数据翻译成服务器接口要求的“标准信封”（JSON 的字段名 + 类型 + 空值规则）
                 AiChatRequest(
+                    //“"3" → 3L”
                     courseId = courseId?.takeIf { it.isNotBlank() }?.toRemoteId(),
                     lessonId = lessonId?.takeIf { it.isNotBlank() }?.toRemoteId(),
                     conversationId = conversationId?.toRemoteId(),

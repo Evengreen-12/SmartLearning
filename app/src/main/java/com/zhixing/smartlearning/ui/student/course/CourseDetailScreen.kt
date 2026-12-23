@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Person
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import com.zhixing.smartlearning.R
 import com.zhixing.smartlearning.data.remote.ReviewDto
+import com.zhixing.smartlearning.data.repository.AssetsRepository
 import com.zhixing.smartlearning.data.repository.CommerceRepository
 import com.zhixing.smartlearning.data.repository.CourseContentRepository
 import com.zhixing.smartlearning.data.model.Chapter
@@ -95,6 +98,17 @@ fun CourseDetailScreen(
     var pageState by remember { mutableStateOf<PageState<CourseDetailData>>(PageState.Loading) }
     var enrolling by remember { mutableStateOf(false) }
     var payDialog by remember { mutableStateOf<Pair<String, String>?>(null) } // (title, orderNo)
+    // 收藏态：favoriteId 非空表示已收藏；收藏会同时写入推荐用的行为埋点
+    var favoriteId by remember { mutableStateOf<String?>(null) }
+    var favoriteBusy by remember { mutableStateOf(false) }
+    val favoritedText = stringResource(R.string.course_favorite_added)
+    val unfavoritedText = stringResource(R.string.course_favorite_removed)
+
+    suspend fun loadFavorite() {
+        favoriteId = runCatching {
+            AssetsRepository.getFavorites().firstOrNull { it.courseId == courseId }?.id
+        }.getOrNull()
+    }
 
     suspend fun load() {
         pageState = PageState.Loading
@@ -112,12 +126,48 @@ fun CourseDetailScreen(
         }
     }
 
-    LaunchedEffect(courseId) { load() }
+    LaunchedEffect(courseId) {
+        load()
+        loadFavorite()
+    }
+
+    fun toggleFavorite() {
+        if (favoriteBusy) return
+        favoriteBusy = true
+        scope.launch {
+            // 先完成请求并释放 busy，再弹提示：showSnackbar 会挂起约 4 秒，
+            // 若在 try 内直接调用会让 favoriteBusy 长时间为 true，把后续点击吞掉。
+            val message = try {
+                val currentId = favoriteId
+                if (currentId == null) {
+                    val detail = (pageState as? PageState.Success)?.data?.detail
+                    val added = AssetsRepository.addFavorite(
+                        courseId = courseId,
+                        title = detail?.title,
+                        summary = detail?.description?.take(200)
+                    )
+                    favoriteId = added.id
+                    favoritedText
+                } else {
+                    AssetsRepository.cancelFavorite(currentId)
+                    favoriteId = null
+                    unfavoritedText
+                }
+            } catch (e: Exception) {
+                e.message ?: favoritedText
+            } finally {
+                favoriteBusy = false
+            }
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
 
     fun enroll() {
         if (enrolling) return
         enrolling = true
         scope.launch {
+            var errorMessage: String? = null
             try {
                 // 免费课程订阅；付费课程不可通过 enroll 绕过购买
                 val detail = (pageState as? PageState.Success)?.data?.detail
@@ -130,10 +180,12 @@ fun CourseDetailScreen(
                     load()
                 }
             } catch (e: Exception) {
-                snackbarHostState.showSnackbar(e.message ?: enrollFailedText)
+                errorMessage = e.message ?: enrollFailedText
             } finally {
                 enrolling = false
             }
+            // 提示放在释放 enrolling 之后，避免 showSnackbar 挂起期间吞掉重复点击
+            errorMessage?.let { snackbarHostState.showSnackbar(it) }
         }
     }
 
@@ -168,7 +220,9 @@ fun CourseDetailScreen(
         topBar = {
             CourseDetailTopBar(
                 onBack = onBack,
-                onOpenMore = { onOpenMore(courseId) }
+                onOpenMore = { onOpenMore(courseId) },
+                favorited = favoriteId != null,
+                onToggleFavorite = ::toggleFavorite
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -284,7 +338,12 @@ fun CourseDetailScreen(
 
 
 @Composable
-private fun CourseDetailTopBar(onBack: () -> Unit, onOpenMore: () -> Unit) {
+private fun CourseDetailTopBar(
+    onBack: () -> Unit,
+    onOpenMore: () -> Unit,
+    favorited: Boolean,
+    onToggleFavorite: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -305,6 +364,18 @@ private fun CourseDetailTopBar(onBack: () -> Unit, onOpenMore: () -> Unit) {
             color = MaterialTheme.colorScheme.onBackground
         )
         Spacer(modifier = Modifier.weight(1f))
+        IconButton(onClick = onToggleFavorite) {
+            Icon(
+                imageVector = if (favorited) Icons.Outlined.Favorite
+                else Icons.Outlined.FavoriteBorder,
+                contentDescription = stringResource(
+                    if (favorited) R.string.course_favorite_remove
+                    else R.string.course_favorite_add
+                ),
+                tint = if (favorited) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         TextButton(onClick = onOpenMore) {
             Text(
                 text = stringResource(R.string.home_action_more),

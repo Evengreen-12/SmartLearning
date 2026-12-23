@@ -597,6 +597,13 @@ data class FavoriteListDto(
     @SerializedName("items") val items: List<FavoriteDto> = emptyList()
 )
 
+/** 新增收藏请求；title / summary 留空时由服务端补课程标题与简介。 */
+data class AddFavoriteRequest(
+    @SerializedName("course_id") val courseId: Long,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("summary") val summary: String? = null
+)
+
 data class NoteDto(
     @SerializedName("id") val id: Long,
     @SerializedName("course_id") val courseId: Long,

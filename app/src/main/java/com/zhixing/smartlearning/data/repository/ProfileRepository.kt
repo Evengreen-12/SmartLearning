@@ -5,6 +5,7 @@ import com.zhixing.smartlearning.data.model.LearningRecord
 import com.zhixing.smartlearning.data.model.NoteItem
 import com.zhixing.smartlearning.data.model.PostItem
 import com.zhixing.smartlearning.data.model.StudentProfile
+import com.zhixing.smartlearning.data.remote.AddFavoriteRequest
 import com.zhixing.smartlearning.data.remote.SaveNoteRequest
 import com.zhixing.smartlearning.data.remote.StudentServiceLocator
 import com.zhixing.smartlearning.data.remote.UpdateProfileRequest
@@ -64,6 +65,24 @@ object AssetsRepository {
 
     suspend fun getFavorites(): List<FavoriteItem> =
         apiCall { api.favorites() }.items.map { it.toFavorite() }
+
+    /**
+     * 新增收藏（服务端幂等：同一课程重复收藏不会产生重复记录）。
+     * 收藏会写入 behavior 埋点，作为推荐协同过滤的主动兴趣信号。
+     */
+    suspend fun addFavorite(
+        courseId: String,
+        title: String? = null,
+        summary: String? = null
+    ): FavoriteItem = apiCall {
+        api.addFavorite(
+            AddFavoriteRequest(
+                courseId = courseId.toRemoteId(),
+                title = title?.takeIf { it.isNotBlank() },
+                summary = summary?.takeIf { it.isNotBlank() }
+            )
+        )
+    }.toFavorite()
 
     suspend fun cancelFavorite(favoriteId: String) {
         apiCall { api.deleteFavorite(favoriteId.toRemoteId()) }

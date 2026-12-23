@@ -127,6 +127,7 @@ public final class RecommendationService {
             Map<Long, Map<Long, Double>> matrix = UserBehaviorDao.loadRatingMatrix(connection);
             List<RecommendationDao.RecommendationItem> items =
                     computeCollaborativeItems(connection, userId, matrix, RECOMMEND_LIMIT);
+           //算法三：热门兜底，不满足刚刚过滤的四条。
             if (items.size() < RECOMMEND_LIMIT) {
                 // 兜底：热门课程补位（排除已推荐与已选课），保证页面不空
                 Set<Long> excluded = new LinkedHashSet<>();
@@ -134,6 +135,17 @@ public final class RecommendationService {
                     excluded.add(item.courseId());
                 }
                 excluded.addAll(CourseDao.enrolledCourseIds(connection, userId));
+               
+            //规则 2：按真实选课人数排序取热门（对应 RecommendationDao.listPopularCourses 内部的 SQL）
+            /*
+               SELECT c.id, COUNT(en.student_id) AS learners
+                FROM courses c
+                LEFT JOIN course_enrollments en ON en.course_id = c.id
+                WHERE c.status = 'published'
+                GROUP BY c.id
+                ORDER BY learners DESC, c.popularity DESC, c.id DESC
+                LIMIT ?
+            */
                 List<Map.Entry<Long, Integer>> popular =
                         RecommendationDao.listPopularCourses(connection, RECOMMEND_LIMIT * 3);
                 for (Map.Entry<Long, Integer> entry : popular) {
@@ -199,6 +211,7 @@ public final class RecommendationService {
                 }
             }
         }
+
         //取相似度最高的 5 个邻居
         neighbors.sort(Map.Entry.<Long, Double>comparingByValue(Comparator.reverseOrder()));
         if (neighbors.size() > NEIGHBOR_LIMIT) {
@@ -220,8 +233,9 @@ public final class RecommendationService {
             for (Map.Entry<Long, Double> rating : otherRatings.entrySet()) {
                 Long courseId = rating.getKey();
                 if (target.containsKey(courseId) || enrolled.contains(courseId)) {
-                    continue;
+                    continue;  //  自己学过的不推
                 }
+                //预测分 = 相似度 * 课程兴趣强度
                 predicted.merge(courseId, similarity * rating.getValue(), Double::sum);
             }
         }

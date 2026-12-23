@@ -125,6 +125,15 @@ public final class PortalDtos {
     public record FavoriteListDto(List<FavoriteDto> items) {
     }
 
+    /**
+     * 新增收藏请求。
+     *
+     * <p>title / summary 可为空：为空时由服务端取课程标题与简介填充，
+     * 避免客户端传什么就存什么导致收藏列表出现空白标题。</p>
+     */
+    public record AddFavoriteRequest(Long courseId, String title, String summary) {
+    }
+
     public record NoteDto(long id, long courseId, String courseTitle, Long lessonId,
                           String lessonTitle, String content, String updatedAt,
                           boolean withdrawn) {
