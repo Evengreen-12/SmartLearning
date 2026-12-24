@@ -70,10 +70,12 @@ fun ZhxEmailCodeField(
         )
 
         Spacer(modifier = Modifier.width(12.dp))
-
+        
+        // 点击发送验证码按钮，进行回调
         OutlinedButton(
             onClick = onSendClick,
             enabled = canSend,
+
             modifier = Modifier
                 .height(56.dp)
                 .widthIn(min = 108.dp),
